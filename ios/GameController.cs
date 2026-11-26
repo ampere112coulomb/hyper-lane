@@ -230,8 +230,9 @@ internal sealed partial class GameController : UIViewController
         UpdatePreview();
         if (!running || audio is null || session is null){stage.Refresh(CAAnimation.CurrentMediaTime());return;}
         if(UpdateDanFailure())return;
-        double raw=waitingForAudio?rawStart+CAAnimation.CurrentMediaTime()-startClock:audio.CurrentTime;
-        if(waitingForAudio&&raw>=Math.Max(0,audio.CurrentTime)){waitingForAudio=false;audio.Play();stage.ResumeVideo();raw=audio.CurrentTime;}
+        double lead=session.Song.Chart.ChartOffset;
+        double raw=waitingForAudio?rawStart+CAAnimation.CurrentMediaTime()-startClock:audio.CurrentTime+lead;
+        if(waitingForAudio&&raw>=lead){waitingForAudio=false;audio.Play();stage.ResumeVideo();raw=audio.CurrentTime+lead;}
         double seconds = MobilePlaybackTiming.ChartSeconds(raw, settings.AudioOffsetMs);
         while (nextSound < soundTimes.Length && soundTimes[nextSound] <= seconds)
         { nextSound++; if (MobileSoundPolicy.Scheduled(settings.AutoPlay, settings.AutoNoteSound)) PlaySe(); }
@@ -239,18 +240,18 @@ internal sealed partial class GameController : UIViewController
         session.StageMap.Enabled=settings.StageDecorations;session.StageMap.Speed=settings.NoteSpeed;
         recordEligible&=!settings.AutoPlay;if(activeDan!=null)danEligible&=!settings.AutoPlay;
         AdvanceReplay(seconds);
-        if(!practice||!MobilePracticeTiming.At(session.Song.Chart,session.Difficulty,practiceAnchor,settings.AudioOffsetMs).IsPreroll(seconds))session.Advance(seconds, held);
+        if(seconds>=lead&&(!practice||!MobilePracticeTiming.At(session.Song.Chart,session.Difficulty,practiceAnchor,settings.AudioOffsetMs).IsPreroll(seconds)))session.Advance(seconds, held);
         if(practice)audio.Volume=(float)(settings.BgmVolume/100.0*MobilePracticeTiming.At(session.Song.Chart,session.Difficulty,practiceAnchor,settings.AudioOffsetMs).Gain(seconds));
         stage.Seconds = seconds;
         stage.Refresh(CAAnimation.CurrentMediaTime());
-        if(seconds>Math.Max(audio.Duration,session.Difficulty.Notes.Select(n=>n.EndSeconds).DefaultIfEmpty(0).Max())+.2)Finish();
+        if(seconds>Math.Max(audio.Duration+lead,session.Difficulty.Notes.Select(n=>n.EndSeconds).DefaultIfEmpty(0).Max())+.2)Finish();
     }
 
     private void Finish()
     {
         if(session?.Life?.Failed==true)return;
         if (session is null || audio is null || !running) return;
-        session.Advance(Math.Max(audio.Duration, session.Difficulty.Notes.Select(n => n.EndSeconds).DefaultIfEmpty(0).Max()) + .2, held);
+        session.Advance(Math.Max(audio.Duration+session.Song.Chart.ChartOffset, session.Difficulty.Notes.Select(n => n.EndSeconds).DefaultIfEmpty(0).Max()) + .2, held);
         running = false;
         noteSound?.Pause();stage.PauseVideo();
         if(practice){stage.Page=MigrationStage.Screen.Practice;return;}
@@ -262,9 +263,10 @@ internal sealed partial class GameController : UIViewController
     private void InputChanged(IReadOnlySet<int> next, double timestamp)
     {
         if (!running || audio is null || session is null || session.Life?.Failed==true || settings.AutoPlay || replaying) return;
-        double raw=waitingForAudio?rawStart+CAAnimation.CurrentMediaTime()-startClock:audio.CurrentTime;
+        double raw=waitingForAudio?rawStart+CAAnimation.CurrentMediaTime()-startClock:audio.CurrentTime+session.Song.Chart.ChartOffset;
         double seconds = MobilePlaybackTiming.ChartSeconds(raw, settings.AudioOffsetMs)
             - Math.Clamp(CAAnimation.CurrentMediaTime() - timestamp, 0, .25);
+        if(seconds<session.Song.Chart.ChartOffset)return;
         foreach (int lane in next.Except(held).ToArray()) session.Press(lane, seconds);
         foreach (int lane in held.Except(next).ToArray()) session.Release(lane, seconds);
         RecordInput(next,seconds);
@@ -276,7 +278,7 @@ internal sealed partial class GameController : UIViewController
     }
     internal void Pause()
     { if (running) { if(waitingForAudio)rawStart+=CAAnimation.CurrentMediaTime()-startClock;audio?.Pause(); noteSound?.Pause(); running = false; held.Clear(); stage.ClearTouches();stage.PauseVideo();stage.Page=MigrationStage.Screen.Paused; } }
-    private void Resume(){try{noteSound?.Begin(settings.SeVolume);}catch(Exception e){Alert("SEエラー",e.Message);return;}stage.Page=MigrationStage.Screen.Playing;running=true;startClock=CAAnimation.CurrentMediaTime();if(!waitingForAudio){audio?.Play();stage.ResumeVideo();}}
+    private void Resume(){try{noteSound?.Begin(settings.SeVolume);}catch(Exception e){Alert("SEエラー",e.Message);return;}stage.Page=MigrationStage.Screen.Playing;running=true;startClock=CAAnimation.CurrentMediaTime();if(!waitingForAudio){audio?.Play();if(session!=null&&audio!=null)stage.Seconds=MobilePlaybackTiming.ChartSeconds(audio.CurrentTime+session.Song.Chart.ChartOffset,settings.AudioOffsetMs);stage.ResumeVideo();}}
     private void RetryPlay()
     {
         if(session==null||preparingAudio)return;
@@ -298,9 +300,9 @@ internal sealed partial class GameController : UIViewController
         if(audio==null||session==null)return;
         recordEligible=!settings.AutoPlay&&!replaying&&!practice;
         rawStart=-settings.StartMarginMs/1000.0;
-        if(practice){var timing=MobilePracticeTiming.At(session.Song.Chart,session.Difficulty,practiceAnchor,settings.AudioOffsetMs);rawStart=timing.StartRaw;audio.CurrentTime=Math.Max(0,rawStart);}
-        startClock=CAAnimation.CurrentMediaTime();waitingForAudio=rawStart<0;running=true;
-        if(!waitingForAudio){stage.Seconds=MobilePlaybackTiming.ChartSeconds(audio.CurrentTime,settings.AudioOffsetMs);audio.Play();stage.ResumeVideo();}else stage.PauseVideo();
+        if(practice){var timing=MobilePracticeTiming.At(session.Song.Chart,session.Difficulty,practiceAnchor,settings.AudioOffsetMs);rawStart=timing.StartRaw;audio.CurrentTime=Math.Max(0,rawStart-session.Song.Chart.ChartOffset);}
+        startClock=CAAnimation.CurrentMediaTime();waitingForAudio=rawStart<session.Song.Chart.ChartOffset;running=true;
+        if(!waitingForAudio){stage.Seconds=MobilePlaybackTiming.ChartSeconds(audio.CurrentTime+session.Song.Chart.ChartOffset,settings.AudioOffsetMs);audio.Play();stage.ResumeVideo();}else stage.PauseVideo();
         nextSound=0;while(nextSound<soundTimes.Length&&soundTimes[nextSound]<rawStart)nextSound++;
         BeginReplayRecording();
     }

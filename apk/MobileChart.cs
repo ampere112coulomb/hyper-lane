@@ -11,7 +11,7 @@ internal sealed class MobileChart
     public string Audio { get; set; } = "";
     public string AudioFor(MobileDifficulty? diff)=>string.IsNullOrWhiteSpace(diff?.Audio)?Audio:diff.Audio;
     public string DesignerFor(MobileDifficulty? diff)=>string.IsNullOrWhiteSpace(diff?.ChartDesigner)?ChartDesigner:diff.ChartDesigner;
-    public double OffsetFor(MobileDifficulty? diff)=>diff?.AudioOffset??Offset;
+    public double OffsetFor(MobileDifficulty? diff)=>(diff?.AudioOffset??Offset)+ChartOffset;
     public double PreviewStartFor(MobileDifficulty? diff)=>diff?.PreviewStartBeat??PreviewStartBeat;
     public double PreviewEndFor(MobileDifficulty? diff)=>diff?.PreviewEndBeat??PreviewEndBeat;
     public string DifficultyAudioPath(string folder,MobileDifficulty diff){try{string root=Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;string path=Path.GetFullPath(Path.Combine(root,diff.Audio.Replace('\\','/')));return path.StartsWith(root,StringComparison.Ordinal)?path:"";}catch{return "";}}
@@ -22,6 +22,7 @@ internal sealed class MobileChart
     internal string LinkFor(MobileDifficulty? diff)=>HyperLane.ExternalChartLink.Normalize(string.IsNullOrWhiteSpace(diff?.ExternalLink)?ExternalLink:diff.ExternalLink);
     public double Bpm { get; set; } = 120;
     public double Offset { get; set; }
+    public double ChartOffset { get; set; }
     public double MeasureLength { get; set; } = 4;
     public double PreviewStartBeat { get; set; }
     public double PreviewEndBeat { get; set; } = 16;
@@ -61,6 +62,7 @@ internal sealed class MobileChart
                     case "MOVIE": case "VIDEO": case "MV": chart.Video = value; break;
                     case "BPM": if (Number(value, out double bpm) && bpm > 0) chart.Bpm = bpm; break;
                     case "OFFSET": if (Number(value, out double offset)) chart.Offset = offset; break;
+                    case "CHART_OFFSET": if (Number(value, out double chartOffset) && double.IsFinite(chartOffset) && chartOffset is >= 0 and <= 30) chart.ChartOffset = chartOffset; break;
                     case "TIMESIG": if (TimeSignature(value, out double measure)) chart.MeasureLength = measure; break;
                     case "PREVIEW":
                         string[] preview = value.Split('-', 2, StringSplitOptions.TrimEntries);
@@ -147,6 +149,24 @@ internal sealed class MobileChart
                                          parts[1].Equals("UI_VIS", StringComparison.OrdinalIgnoreCase))
                                 {
                                     string[] spec = parts[2].Split(',', 2, StringSplitOptions.TrimEntries);
+                                    if (parts[1].Equals("LANE_VIS", StringComparison.OrdinalIgnoreCase) && spec[0].Contains(';'))
+                                    {
+                                        string[] values = spec[0].Split(';', StringSplitOptions.TrimEntries);
+                                        double duration = 0;
+                                        if (values.Length == difficulty.Lanes &&
+                                            (spec.Length == 1 || (Number(spec[1], out duration) && double.IsFinite(duration) && duration is >= 0 and <= 32)))
+                                        {
+                                            double[] targets = new double[values.Length];
+                                            bool valid = true;
+                                            for (int laneIndex = 0; laneIndex < values.Length; laneIndex++)
+                                            {
+                                                if (!Number(values[laneIndex], out double transparency) || !double.IsFinite(transparency) || transparency is < 0 or > 100) { valid = false; break; }
+                                                targets[laneIndex] = transparency / 100.0;
+                                            }
+                                            if (valid) difficulty.LaneTransparencyChanges.Add((beat, targets, duration));
+                                        }
+                                        continue;
+                                    }
                                     if (Number(spec[0], out double opacity) && opacity is >= 0 and <= 100)
                                     {
                                         double duration = spec.Length > 1 && Number(spec[1], out double parsedDuration) ? parsedDuration : 0;
@@ -230,6 +250,7 @@ internal sealed class MobileChart
             diff.NsChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.SigChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.LaneVisibilityChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
+            diff.LaneTransparencyChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.UiVisibilityChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.FilterChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             var orderedCameras=diff.CameraChanges.OrderBy(c=>c.Beat).ToArray();diff.CameraChanges.Clear();diff.CameraChanges.AddRange(orderedCameras);
@@ -412,6 +433,7 @@ internal sealed class MobileDifficulty
     public List<MobileNsChange> NsChanges { get; } = new();
     public List<(double Beat, double Length)> SigChanges { get; } = new();
     public List<MobileVisibilityChange> LaneVisibilityChanges { get; } = new();
+    public List<(double Beat, double[] Targets, double Duration)> LaneTransparencyChanges { get; } = new();
     public List<MobileVisibilityChange> UiVisibilityChanges { get; } = new();
     public List<MobileFilterChange> FilterChanges { get; } = new();
     public List<MobileCameraChange> CameraChanges { get; } = new();
@@ -420,6 +442,26 @@ internal sealed class MobileDifficulty
 
 internal readonly record struct MobileNsChange(double Beat, double Value, int Mode, double Duration);
 internal readonly record struct MobileVisibilityChange(double Beat, double Opacity, double Duration);
+internal static class MobileLaneTransparency
+{
+    internal static double[] At(MobileDifficulty diff, double beat)
+    {
+        int lanes = diff.Lanes;
+        double[] from = new double[lanes], to = new double[lanes];
+        double start = 0, duration = 0;
+        foreach (var change in diff.LaneTransparencyChanges)
+        {
+            if (change.Beat > beat) break;
+            double progress = duration <= 0 ? 1 : Math.Clamp((change.Beat - start) / duration, 0, 1);
+            for (int lane = 0; lane < lanes; lane++) from[lane] += (to[lane] - from[lane]) * progress;
+            Array.Copy(change.Targets, to, lanes);
+            start = change.Beat; duration = change.Duration;
+        }
+        double finalProgress = duration <= 0 ? 1 : Math.Clamp((beat - start) / duration, 0, 1);
+        for (int lane = 0; lane < lanes; lane++) from[lane] += (to[lane] - from[lane]) * finalProgress;
+        return from;
+    }
+}
 internal readonly record struct MobileFilterChange(double Beat, string Kind, double Strength, double Duration, bool Ramp, bool BackgroundOnly = false);
 internal readonly record struct MobileCameraChange(double Beat, double X, double Y, double Z,
     double Rx, double Ry, double Rz, double Duration, int Mode, bool Advanced);

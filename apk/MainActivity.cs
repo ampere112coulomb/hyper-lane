@@ -150,7 +150,7 @@ internal sealed partial class GameSurface : View
         get
         {
             if (!audioStarted || player is null) return playbackBase + playbackClock.Elapsed.TotalSeconds;
-            return player.PositionSeconds;
+            return player.PositionSeconds + (session?.Song.Chart.ChartOffset ?? 0);
         }
     }
     private double ChartPlaybackSeconds => danFailureAt!=0?danFailureSongSeconds+(System.Environment.TickCount64-danFailureAt)/1000d:MobilePlaybackTiming.ChartSeconds(PlaybackSeconds, settings.AudioOffsetMs);
@@ -476,6 +476,7 @@ internal sealed partial class GameSurface : View
         }
         HashSet<int> next = fingers.Values.Where(v => v > 0).ToHashSet();
         double seconds = ChartPlaybackSeconds;
+        if (session?.Song.Chart.ChartOffset > 0 && seconds < session.Song.Chart.ChartOffset) return true;
         // Motion events may be delivered after a busy render frame. Judge the
         // actual touch time, not the later time when this callback is processed.
         seconds -= Math.Clamp((SystemClock.UptimeMillis() - e.EventTime) / 1000.0, 0, .25);

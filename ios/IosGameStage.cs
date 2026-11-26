@@ -94,7 +94,7 @@ internal sealed partial class MigrationStage : UIView
     internal void LoadingReady()=>loadingReady=true;
     internal void CancelLoading(){readyAction=null;ShowSelect();}
     internal void PauseVideo()=>movie?.Pause();
-    internal void ResumeVideo(){if(movie==null)return;movie.Seek(CMTime.FromSeconds(Math.Max(0,Seconds+Settings.AudioOffsetMs/1000.0),600));movie.Play();}
+    internal void ResumeVideo(){if(movie==null)return;movie.Seek(CMTime.FromSeconds(Math.Max(0,Seconds+Settings.AudioOffsetMs/1000.0-(Session?.Song.Chart.ChartOffset??0)),600));movie.Play();}
     internal void Refresh(double now)
     {
         if(transitionAt>0){double e=now-transitionAt;if(e>=.5)Page=transitionTarget;if(e>=1)transitionAt=0;}

@@ -83,26 +83,28 @@ internal sealed partial class IosLaneRenderer : GLKViewDelegate
     {
         var diff=s.Difficulty;var chart=s.Song.Chart;double beat=MobileChart.BeatAtSeconds(diff,chart.Bpm,Seconds-chart.OffsetFor(diff));
         var p=MobileProjection.At(diff,beat);int lanes=diff.Lanes;double width=2.3/lanes,alpha=Visibility(diff.LaneVisibilityChanges,beat)*(1-Settings.LaneTransparency/100.0);
+        bool chartWaiting=chart.ChartOffset>0&&Seconds<chart.ChartOffset;
+        double[] laneTransparency=MobileLaneTransparency.At(diff,beat);
         if(depths.Length!=lanes)depths=new double[lanes];HyperLane.JudgementLineMotion.Evaluate(diff.JudgementLineChanges,beat,depths);
         MobileSideLights.Append(geometry,p,MobileChart.ScrollPosition(diff,chart.Bpm,beat),Settings.NoteSpeed,MobileChart.NsMultiplierAt(diff,beat),true);
         if(Settings.StageDecorations)s.StageMap.Append(geometry,s,p,Seconds,Settings.NoteSpeed,true);
         p.FoldEnabled=true;
         for(int i=0;i<lanes;i++)depths[i]=Math.Max(p.DepthAtScreenFraction(depths[i]/100,-1.15+(i+.5)*width,0),2*Math.Abs(p.FoldAmount)/100);
-        if(Settings.ChordLinks)s.ChordLinks.Append(geometry,s,p,Seconds,Settings.NoteSpeed,depths,true);
-        for(int lane=1;lane<=lanes;lane++)Quad(p,1.15-lane*width,1.15-(lane-1)*width,-12,52,.004,lane%2==1?8:11,lane%2==1?20:25,lane%2==1?37:44,alpha);
-        for(int edge=0;edge<=lanes;edge++){double x=-1.15+edge*width;bool outside=edge==0||edge==lanes;Quad(p,x-(outside?.012:.005),x+(outside?.012:.005),-12,52,.014,outside?85:37,outside?170:77,outside?215:110,alpha);}
+        if(!chartWaiting&&Settings.ChordLinks)s.ChordLinks.Append(geometry,s,p,Seconds,Settings.NoteSpeed,depths,true);
+        for(int lane=1;lane<=lanes;lane++)Quad(p,1.15-lane*width,1.15-(lane-1)*width,-12,52,.004,lane%2==1?8:11,lane%2==1?20:25,lane%2==1?37:44,alpha*(1-laneTransparency[lane-1]));
+        for(int edge=0;edge<=lanes;edge++){double x=-1.15+edge*width;bool outside=edge==0||edge==lanes;double left=edge<lanes?1-laneTransparency[lanes-edge-1]:0,right=edge>0?1-laneTransparency[lanes-edge]:0;Quad(p,x-(outside?.012:.005),x+(outside?.012:.005),-12,52,.014,outside?85:37,outside?170:77,outside?215:110,alpha*Math.Max(left,right));}
         double scroll=MobileChart.ScrollPosition(diff,chart.Bpm,beat),speed=Settings.NoteSpeed*10;
-        foreach(double pos in diff.MeasureScrollPositions){double z=(pos-scroll)*speed;if(z < -12)continue;if(z>45)break;Quad(p,-1.15,1.15,z-.012,z+.012,.022,90,170,230,.392*alpha);}
+        if(!chartWaiting)foreach(double pos in diff.MeasureScrollPositions){double z=(pos-scroll)*speed;if(z < -12)continue;if(z>45)break;for(int lane=1;lane<=lanes;lane++){double x=1.15-lane*width;Quad(p,x,x+width,z-.012,z+.012,.022,90,170,230,.392*alpha*(1-laneTransparency[lane-1]));}}
         for(int lane=1;lane<=lanes;lane++)
         {
             double left=1.15-lane*width,depth=depths[lane-1];if(Held.Contains(lane))released[lane]=Seconds;
             double glow=Held.Contains(lane)?1:released.TryGetValue(lane,out double release)?1-Smooth(Math.Clamp((Seconds-release)/.24,0,1)):0;
             double length=26*Settings.KeyBeamLength/50.0;
             if(glow>0&&length>0)for(int section=11;section>=0;section--){double t=(section+.5)/12;double a=130/255.0*(1-Settings.KeyBeamOpacity/100.0)*glow*(Math.Exp(-3.6*t)-Math.Exp(-3.6))/(1-Math.Exp(-3.6));Quad(p,left+.008,left+width-.008,depth+length*section/12,depth+length*(section+1)/12,.006,55,225,255,a);}
-            Quad(p,left,left+width,depth-.028,depth+.028,.065,0,255,255,alpha);
+            Quad(p,left,left+width,depth-.028,depth+.028,.065,0,255,255,alpha*(1-laneTransparency[lane-1]));
         }
         double cover=Settings.LaneCover>0?p.DepthAtScreenFraction(1-Settings.LaneCover/100.0):52;
-        foreach(var grouping in diff.NotesByLayer.OrderBy(x=>x.Key))
+        if(!chartWaiting)foreach(var grouping in diff.NotesByLayer.OrderBy(x=>x.Key))
         {
             var timing=grouping.Key==1?diff:diff.Layers[grouping.Key];double layerBeat=MobileChart.BeatAtSeconds(timing,chart.Bpm,Seconds-chart.OffsetFor(diff));
             double root=MobileChart.ScrollPosition(timing,chart.Bpm,layerBeat),ns=MobileChart.NsMultiplierAt(timing,layerBeat);

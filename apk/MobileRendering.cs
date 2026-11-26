@@ -10,10 +10,10 @@ internal sealed partial class GameSurface
     private void DrawNativePlaying(Canvas canvas)
     {
         if (session is null || player is null) return;
-        if (!audioStarted && PlaybackSeconds >= 0)
+        if (!audioStarted && PlaybackSeconds >= session.Song.Chart.ChartOffset)
         {
             player.Start(); WithOptionalVideo(video=>video.Start()); audioStarted = true;
-            if (!practicePlaying) playbackBase = 0;
+            if (!practicePlaying) playbackBase = session.Song.Chart.ChartOffset;
             playbackClock.Restart();
         }
         double seconds = ChartPlaybackSeconds;
@@ -21,7 +21,7 @@ internal sealed partial class GameSurface
         session.AutoPlay = !mobileReplaying && settings.AutoPlay;
         badgeEligible&=!settings.AutoPlay&&!mobileReplaying;
         session.StageMap.Enabled=settings.StageDecorations;session.StageMap.Speed=settings.NoteSpeed;
-        if (!PracticePreroll) session.Advance(seconds, held);
+        if (seconds >= session.Song.Chart.ChartOffset && !PracticePreroll) session.Advance(seconds, held);
         if(danPlaying&&session.Life?.Failed==true&&UpdateDanFailure(seconds))return;
         if(danPlaying)danEligible&=!settings.AutoPlay;
         UpdatePracticeVolume(seconds);
@@ -59,6 +59,8 @@ internal sealed partial class GameSurface
         projection.FoldEnabled = true;
         double laneWidth = 2.3 / lanes;
         double laneAlpha = Visibility(diff.LaneVisibilityChanges, beat) * (1 - settings.LaneTransparency / 100.0);
+        bool chartWaiting = chart.ChartOffset > 0 && seconds < chart.ChartOffset;
+        double[] laneTransparency = MobileLaneTransparency.At(diff, beat);
         if (judgementDepths.Length != lanes) judgementDepths = new double[lanes];
         HyperLane.JudgementLineMotion.Evaluate(diff.JudgementLineChanges, beat, judgementDepths);
         for (int i = 0; i < lanes; i++)
@@ -72,24 +74,30 @@ internal sealed partial class GameSurface
         {
             double left = 1.15 - lane * laneWidth;
             WorldQuad(canvas, projection, left, left + laneWidth, -12, 52, .004,
-                lane % 2 == 1 ? Color.Rgb(8, 20, 37) : Color.Rgb(11, 25, 44), laneAlpha);
+                lane % 2 == 1 ? Color.Rgb(8, 20, 37) : Color.Rgb(11, 25, 44), laneAlpha * (1 - laneTransparency[lane - 1]));
         }
         for (int edge = 0; edge <= lanes; edge++)
         {
             double x = -1.15 + edge * laneWidth;
             bool outside = edge == 0 || edge == lanes;
+            double leftAlpha = edge < lanes ? 1 - laneTransparency[lanes - edge - 1] : 0;
+            double rightAlpha = edge > 0 ? 1 - laneTransparency[lanes - edge] : 0;
             WorldQuad(canvas, projection, x - (outside ? .012 : .005), x + (outside ? .012 : .005), -12, 52, .014,
-                outside ? Color.Rgb(85, 170, 215) : Color.Rgb(37, 77, 110), laneAlpha);
+                outside ? Color.Rgb(85, 170, 215) : Color.Rgb(37, 77, 110), laneAlpha * Math.Max(leftAlpha, rightAlpha));
         }
         double rootScroll = MobileChart.ScrollPosition(diff, chart.Bpm, beat);
         double speed = settings.NoteSpeed * 10;
         // Positions are integrated once at load time, never quantized to render frames.
-        foreach (double position in diff.MeasureScrollPositions)
+        if (!chartWaiting) foreach (double position in diff.MeasureScrollPositions)
         {
             double z = (position - rootScroll) * speed;
             if (z < -12) continue;
             if (z > 45) break;
-            WorldQuad(canvas, projection, -1.15, 1.15, z - .012, z + .012, .022, Color.Rgb(90, 170, 230), .392 * laneAlpha);
+            for (int lane = 1; lane <= lanes; lane++)
+            {
+                double left = 1.15 - lane * laneWidth;
+                WorldQuad(canvas, projection, left, left + laneWidth, z - .012, z + .012, .022, Color.Rgb(90, 170, 230), .392 * laneAlpha * (1 - laneTransparency[lane - 1]));
+            }
         }
         for (int lane = 1; lane <= lanes; lane++)
         {
@@ -109,10 +117,10 @@ internal sealed partial class GameSurface
                         depth + length * section / 12, depth + length * (section + 1) / 12, .006, Color.Rgb(55, 225, 255), alpha);
                 }
             }
-            WorldQuad(canvas, projection, left, left + laneWidth, depth - .028, depth + .028, .065, Color.Cyan, laneAlpha);
+            WorldQuad(canvas, projection, left, left + laneWidth, depth - .028, depth + .028, .065, Color.Cyan, laneAlpha * (1 - laneTransparency[lane - 1]));
         }
         double cover = settings.LaneCover > 0 ? projection.DepthAtScreenFraction(1 - settings.LaneCover / 100.0) : 52;
-        foreach (int layer in new[] { 1 }.Concat(diff.Layers.Keys.OrderBy(n => n)))
+        if (!chartWaiting) foreach (int layer in new[] { 1 }.Concat(diff.Layers.Keys.OrderBy(n => n)))
         {
             MobileDifficulty timing = layer == 1 ? diff : diff.Layers[layer];
             double layerBeat = MobileChart.BeatAtSeconds(timing, chart.Bpm, seconds - chart.OffsetFor(diff));
