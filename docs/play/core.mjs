@@ -1,7 +1,7 @@
 // Android-aligned chart parsing, timing, filters, judgement and persisted records.
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function parseBaseChart(text){
-  const c={title:'Untitled',composer:'',designer:'',audio:'',jacket:'',background:'',video:'',bpm:120,offset:0,lanes:6,difficulties:[]};let d=null,layer=1;
+  const c={title:'Untitled',composer:'',designer:'',audio:'',jacket:'',background:'',video:'',bpm:120,offset:0,chartOffset:0,lanes:6,difficulties:[]};let d=null,layer=1;
   const names={TITLE:'title',COMPOSER:'composer',CHARTER:'designer',CHARTDESIGNER:'designer',CHART_DESIGNER:'designer',SONG:'audio',AUDIO:'audio',JACKET:'jacket',COVER:'jacket',BACKGROUND:'background',BG:'background',MOVIE:'video',VIDEO:'video',MV:'video'};
   for(const raw of text.replace(/\r/g,'').split('\n')){
     const line=raw.split('//')[0].trim();if(!line)continue;
@@ -10,6 +10,7 @@ function parseBaseChart(text){
       if(key in names)c[names[key]]=value.trim();
       else if(key==='BPM'&&Number(value)>0)c.bpm=Number(value);
       else if(key==='OFFSET'&&Number.isFinite(Number(value)))c.offset=Number(value);
+      else if(key==='CHART_OFFSET'&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=30)c.chartOffset=Number(value);
       else if(key==='LANES'){const n=clamp(Math.trunc(Number(value)||6),3,12);if(d)d.lanes=n;else c.lanes=n;}
       else if(key==='DIFFICULTY'){layer=1;d={name:value,level:'0',lanes:c.lanes,notes:[],bpm:[],bs:[],filters:[],events:[],unsupported:[]};c.difficulties.push(d);}
       else if(key==='LEVEL'&&d)d.level=value;
@@ -69,7 +70,7 @@ export class Profile{
 export function assetURL(path,base){if(!path||path.startsWith('/')||path.includes('\\')||path.split('/').some(p=>p==='..'||p==='.')||/^[a-z]+:/i.test(path))throw Error('素材のパスが不正です');const url=new URL(path.split('/').map(encodeURIComponent).join('/'),base);if(url.origin!==new URL(base).origin||!url.pathname.startsWith(new URL(base).pathname))throw Error('素材の場所が不正です');return url.href;}
 export function parseChart(text){
   const c=parseBaseChart(text),sig=text.match(/^TIMESIG:\s*(\d+)\/(\d+)/m),preview=text.match(/^PREVIEW:\s*([\d.]+)\s*-\s*([\d.]+)/m);c.measure=sig&&Number(sig[2])>0?Number(sig[1])*4/Number(sig[2]):4;c.signature=sig?sig[1]+'/'+sig[2]:'4/4';c.preview=preview?[Number(preview[1]),Number(preview[2])]:[0,16];
-  for(const d of c.difficulties){d.layers={};d.camera=[];d.lines=[];d.laneVisibility=[];d.uiVisibility=[];d.ns=[];d.sig=[];d.fever=[];d.unsupported=[];
+  for(const d of c.difficulties){d.layers={};d.camera=[];d.lines=[];d.laneVisibility=[];d.laneTransparency=[];d.uiVisibility=[];d.ns=[];d.sig=[];d.fever=[];d.unsupported=[];
     const layerTiming=n=>n===1?d:(d.layers[n]??={bpm:[],bs:[],ns:[],sig:[]});
     for(const e of d.events){const p=e.spec,k=e.kind,values=p.map(Number),target=layerTiming(e.layer),raw=p.join(',');
       if(e.layer!==1&&k==='BPM'){if(values[0]>0)target.bpm.push({beat:e.beat,value:values[0]});continue;}
@@ -78,7 +79,15 @@ export function parseChart(text){
       if(k==='SIG'){const [a,b]=p[0].split('/').map(Number);if(a>0&&b>0)target.sig.push({beat:e.beat,value:a*4/b,label:p[0]});continue;}
       if(e.layer!==1)continue;
       if(['BPM','BS','FILTER','GLITCH'].includes(k))continue;
-      if(k==='LANE_VIS'||k==='UI_VIS'){(k==='LANE_VIS'?d.laneVisibility:d.uiVisibility).push({beat:e.beat,value:clamp(values[0]/100,0,1),duration:values[1]||0});continue;}
+      if(k==='LANE_VIS'||k==='UI_VIS'){
+        if(k==='LANE_VIS'&&p[0].includes(';')){
+          const targets=p[0].split(';').map(Number),duration=p[1]===undefined?0:Number(p[1]);
+          if(targets.length===d.lanes&&targets.every(v=>Number.isFinite(v)&&v>=0&&v<=100)&&Number.isFinite(duration)&&duration>=0&&duration<=32)d.laneTransparency.push({beat:e.beat,targets:targets.map(v=>v/100),duration});
+          else d.unsupported.push('不正なレーン透明度');
+        }else if(Number.isFinite(values[0])&&values[0]>=0&&values[0]<=100&&Number.isFinite(values[1]??0)&&(values[1]??0)>=0&&(values[1]??0)<=32)(k==='LANE_VIS'?d.laneVisibility:d.uiVisibility).push({beat:e.beat,value:values[0]/100,duration:values[1]||0});
+        else d.unsupported.push('不正な表示変更');
+        continue;
+      }
       if(k==='JUDGE_LINE'){const positions=p[0].split(';').map(Number);if(positions.every(v=>Number.isFinite(v)&&v>=0&&v<=100)&&values[1]>=0&&['RAMP','INSTANT','EASE_IN','EASE_OUT'].includes(p[2]))d.lines.push({beat:e.beat,positions,duration:values[1],ramp:p[2]!=='INSTANT',motion:p[2]});else d.unsupported.push('不正な判定線');continue;}
       if(k==='CAMERA'||k==='CAMERA_ADV'){const m=raw.match(k==='CAMERA'?/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/:/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*,\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/);if(m){const advanced=k==='CAMERA_ADV',a=m.slice(1).map(Number),pose=advanced?a.slice(0,6):[clamp(a[0],-4,4),clamp(a[1],.5,8),clamp(a[2],-20,-1),0,0,0];if(advanced){pose[0]=clamp(pose[0],-20,20);pose[1]=clamp(pose[1],-20,20);pose[2]=clamp(pose[2],-50,20);}d.camera.push({beat:e.beat,pose,mode:a[advanced?6:3],duration:clamp(Number.isFinite(a[advanced?7:4])?a[advanced?7:4]:1,0,32),advanced});}else d.unsupported.push('不正なカメラ');continue;}
       d.unsupported.push(k);
@@ -88,7 +97,7 @@ export function parseChart(text){
     for(const n of d.notes)layerTiming(n.layer);
     for(const layer of Object.values(d.layers)){layer.bpm.sort((a,b)=>a.beat-b.beat);layer.bs.sort((a,b)=>a.beat-b.beat);layer.timing=new Timing(layer,c.bpm);}
     for(const n of d.notes){const timing=n.layer===1?d.timing:d.layers[n.layer].timing;n.startSeconds=timing.seconds(n.beat);n.endSeconds=timing.seconds(n.end);n.scrollStart=timing.scroll(n.beat);n.scrollEnd=timing.scroll(n.end);}
-    d.notes.sort((a,b)=>a.startSeconds-b.startSeconds);d.unsupported=[...new Set(d.unsupported)];
+    d.laneTransparency.sort((a,b)=>a.beat-b.beat);d.notes.sort((a,b)=>a.startSeconds-b.startSeconds);d.unsupported=[...new Set(d.unsupported)];
     d.measurePositions=[];let b=0,length=c.measure,index=0,last=Math.max(0,...d.notes.filter(n=>n.layer===1).map(n=>n.end))+64;
     for(let count=0;count<100000&&b<=last;count++){while(index<d.sig.length&&d.sig[index].beat<=b+1e-9)length=d.sig[index++].value;d.measurePositions.push(d.timing.scroll(b));let next=b+length;if(index<d.sig.length&&d.sig[index].beat<next)next=d.sig[index].beat;if(next<=b)break;b=next;}
   }return c;

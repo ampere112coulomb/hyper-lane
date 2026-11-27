@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261015-txt"></script><script src="touch-guards.js"></script>
+<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261127-offset-opacity"></script><script src="touch-guards.js"></script>
     <meta charset="UTF-8">
     <title>Hyper Lane Web Editor</title>
     <style>
@@ -265,8 +265,8 @@
         #btn-hold,#btn-largeHold { border-left-color:#70adff; border-right-color:#70adff; }
         #btn-long,#btn-largeLong { border-left-color:#bf9bf1; border-right-color:#bf9bf1; }
         #btn-damage,#btn-largeDamage { border-left-color:#ed718e; border-right-color:#ed718e; }
-        #btn-guide { background-color:#163037 !important; border-left-color:#84d7bf; border-right-color:#84d7bf; }
-        #btn-guide.active { background-color:#2c5558 !important; }
+        #btn-guide,#btn-largeGuide { background-color:#163037 !important; border-left-color:#84d7bf; border-right-color:#84d7bf; }
+        #btn-guide.active,#btn-largeGuide.active { background-color:#2c5558 !important; }
         .snap-btn { border-radius:0; }
         .snap-btn.active { background:#453064; border-color:#c6a3f3; }
         .volume-mixer { background:rgba(8,12,29,.7); border-color:var(--line); border-radius:2px; padding:12px; }
@@ -331,6 +331,10 @@
             <div class="control-group">
                 <label>オフセット (ms)</label>
                 <input type="number" id="meta-offset" value="0" step="1">
+            </div>
+            <div class="control-group">
+                <label>譜面オフセット (ms)</label>
+                <input type="number" id="meta-chart-offset" value="0" min="0" max="30000" step="1" title="音源と譜面の開始を一緒に遅らせます">
             </div>
             <div class="control-group">
                 <label>プレビュー</label>
@@ -453,7 +457,8 @@
                 <button id="btn-largeHold" onclick="setNoteType('largeHold')">Large Hold</button>
                 <button id="btn-largeLong" onclick="setNoteType('largeLong')">Large Long</button>
                 <button id="btn-largeDamage" onclick="setNoteType('largeDamage')">Large Damage</button>
-                <button id="btn-guide" onclick="setNoteType('guide')" style="background: #1f3a52;grid-column:1 / -1;">Guide</button>
+                <button id="btn-guide" onclick="setNoteType('guide')">Guide</button>
+                <button id="btn-largeGuide" onclick="setNoteType('largeGuide')">Large Guide</button>
             </div>
             <div class="control-group" id="large-note-settings" style="display:none;">
                 <label for="large-note-size">ノーツの大きさ（レーン数）</label>
@@ -545,6 +550,14 @@
             <div class="panel-section">
                 <h2>SELECTION</h2>
                 <div id="select-info" style="font-size:13px; color:var(--text-muted);">選択中のオブジェクト: 0コ</div>
+                <div id="bs-series-zone" style="display:none; flex-direction:column; gap:7px; margin-top:10px; padding:10px; border:1px solid #34739a; background:#102535;">
+                    <label for="bs-series-start">選択したBSを拍順に一括変更</label>
+                    <input id="bs-series-start" type="number" step="any" value="1" aria-label="最初のBS" oninput="updateBsSeriesPreview()">
+                    <span style="text-align:center; line-height:1; color:#8ecfff;">～</span>
+                    <input id="bs-series-end" type="number" step="any" value="10" aria-label="最後のBS" oninput="updateBsSeriesPreview()">
+                    <div id="bs-series-preview" style="font-size:11px; color:var(--text-muted);"></div>
+                    <button type="button" onclick="applyBsSeries()" style="background:#1a6387;">選択したBSに適用</button>
+                </div>
                 
                 <div id="batch-edit-zone" style="display:none; flex-direction:column; gap:10px; margin-top:10px;">
                     <div class="control-group" style="background:#21262d; padding:8px; border-radius:6px;">
@@ -598,6 +611,8 @@
                         <option value="SIG">Time Signature (4/4, 6/8)</option>
                         <option value="LANE_VIS">レーン表示</option>
                         <option value="UI_VIS">UI表示</option>
+                        <option value="STAGE_VIS">星座表示</option>
+                        <option value="LANE_FOLD">レーン折り曲げ</option>
                     </select>
                     <input type="text" id="batch-gimmick-val" value="1.0">
                     <button onclick="applyBatchGimmick()" style="background: var(--accent-active);">ギミックを適用</button>
@@ -626,7 +641,7 @@
             <span id="note-count-display" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="選択中の難易度の全レイヤーを集計。Longは始点・終点で1つ、Guideとレーン透明度は対象外です。">
                 ノーツ数: <strong id="note-count-value" style="color:#fff;">0</strong>
             </span>
-            <span id="note-kind-counts" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="Large NotesはNormal、Large HoldはHoldに合算します。">Normal : 0　Hold : 0　Long : 0　Damage : 0</span>
+            <span id="note-kind-counts" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="Longは始点と終点をそれぞれ1ノーツとして数えます。Large NotesはNormal、Large HoldはHoldに合算します。">Normal : 0　Hold : 0　Long : 0　Damage : 0</span>
         </div>
         <div style="margin-left:auto; white-space:nowrap;">
             <span id="update-status" role="status" aria-live="polite" style="display:none; margin-right:12px; color:#79c7d8; font-size:12px; white-space:nowrap; vertical-align:middle;"></span>
@@ -641,8 +656,8 @@
         <div id="test-speed-panel">
             <div id="test-speed-box">
                 <div style="font-size:19px;font-weight:bold;margin-bottom:18px;">ノーツスピード</div>
-                <input id="test-speed-range" type="range" min="0.5" max="10" step="0.1" value="1.6">
-                <div style="display:flex;justify-content:space-between;margin-top:12px;"><span>0.5</span><b id="test-speed-value">1.6</b><span>10.0</span></div>
+                <input id="test-speed-range" type="range" min="0.5" max="10" step="0.05" value="1.6">
+                <div style="display:flex;justify-content:space-between;margin-top:12px;"><span>0.5</span><b id="test-speed-value">1.60</b><span>10.0</span></div>
                 <div style="margin-top:18px;color:#9fb5ca;font-size:12px;">F2 または Esc で閉じます</div>
             </div>
         </div>
@@ -676,6 +691,8 @@
                 <option value="SIG">Time Signature (4/4, 6/8)</option>
                 <option value="LANE_VIS">レーン表示</option>
                 <option value="UI_VIS">UI表示</option>
+                <option value="STAGE_VIS">星座表示</option>
+                <option value="LANE_FOLD">レーン折り曲げ</option>
         </select>
         <div class="control-group" id="camera-variant-group" style="display:none;">
             <label>カメラの種類</label>
@@ -736,12 +753,30 @@
             <input type="number" id="ns-duration" min="0" max="32" step="0.25" value="1">
             <div style="font-size:11px;color:var(--text-muted);">0拍なら瞬時に切り替わります。</div>
         </div>
+        <div class="control-group" id="lane-fold-value-group" style="display:none;gap:7px;">
+            <label>折り曲げ（-100：外側 / 0：平面 / 100：内側）</label>
+            <input type="range" id="lane-fold-slider" min="-100" max="100" step="1" value="0" oninput="document.getElementById('lane-fold-target').value=this.value">
+            <input type="number" id="lane-fold-target" min="-100" max="100" step="any" value="0" oninput="document.getElementById('lane-fold-slider').value=this.value">
+            <label>変化にかける拍数</label>
+            <input type="number" id="lane-fold-duration" min="0" max="32" step="0.25" value="1">
+            <div style="font-size:11px;color:var(--text-muted);">最大値で両端のレーンが接します。0拍で瞬時に切り替わります。</div>
+        </div>
+        <div class="control-group" id="visibility-scope-group" style="display:none;gap:7px;">
+            <label>レーン表示の設定方法</label>
+            <select id="visibility-scope" onchange="updateGimmickDialogFields()"><option value="all">レーン全体</option><option value="each">レーンごとの透明度</option></select>
+        </div>
         <div class="control-group" id="visibility-value-group" style="display:none;gap:7px;">
             <label>切り替え先</label>
             <select id="visibility-target"><option value="0">非表示</option><option value="100">表示</option></select>
             <label>切り替わるまでの拍数</label>
             <input type="number" id="visibility-duration" min="0" max="32" step="0.25" value="1">
             <div style="font-size:11px;color:var(--text-muted);">0拍で瞬時に切り替わります。</div>
+        </div>
+        <div class="control-group" id="lane-transparency-group" style="display:none;gap:7px;">
+            <label>各レーンの透明度（0：表示、100：透明）</label>
+            <div id="lane-transparency-inputs" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;"></div>
+            <label>変化にかける拍数</label><input type="number" id="lane-transparency-duration" min="0" max="32" step="0.25" value="1">
+            <div style="font-size:11px;color:var(--text-muted);">ノーツの表示や判定は変わりません。0拍で瞬時に切り替わります。</div>
         </div>
         <div class="control-group" id="camera-value-group" style="display:none; gap:7px;">
             <input type="hidden" id="camera-sequence" value="1">
@@ -873,20 +908,19 @@
             switchLayer(1,songTime);
         }
         let notes = chartData[currentDifficulty].notes;
-        let countedNotesRef = null;
-        let countedNotesLength = -1;
         function updateNoteCount(force = false) {
-            if (!force && countedNotesRef === notes && countedNotesLength === notes.length) return;
-            countedNotesRef = notes;
-            countedNotesLength = notes.length;
             const counts = {normal:0,hold:0,long:0,damage:0};
             for (const number of layerNumbers()) for (const note of layerData(currentDifficulty,number).notes) {
                 if (!note) continue;
                 const kind = note.type === 'large' ? 'normal' : note.type === 'largeHold' ? 'hold' : note.type;
-                if (Object.hasOwn(counts,kind)) counts[kind]++;
+                if (Object.hasOwn(counts,kind)) counts[kind] += kind === 'long' ? 2 : 1;
             }
-            document.getElementById('note-count-value').textContent = Object.values(counts).reduce((sum,count)=>sum+count,0).toLocaleString();
-            document.getElementById('note-kind-counts').textContent = `Normal : ${counts.normal.toLocaleString()}　Hold : ${counts.hold.toLocaleString()}　Long : ${counts.long.toLocaleString()}　Damage : ${counts.damage.toLocaleString()}`;
+            const totalText = Object.values(counts).reduce((sum,count)=>sum+count,0).toLocaleString();
+            const detailText = `Normal : ${counts.normal.toLocaleString()}　Hold : ${counts.hold.toLocaleString()}　Long : ${counts.long.toLocaleString()}　Damage : ${counts.damage.toLocaleString()}`;
+            const totalElement = document.getElementById('note-count-value');
+            const detailElement = document.getElementById('note-kind-counts');
+            if (totalElement.textContent !== totalText) totalElement.textContent = totalText;
+            if (detailElement.textContent !== detailText) detailElement.textContent = detailText;
         }
         let changeEvents = chartData[currentDifficulty].changeEvents;
         let nsScrollEvents = [];
@@ -940,6 +974,7 @@
         let activeFeverBeat = 0;
 
         let dragStartPos = { x: 0, y: 0 };
+        let dragStartBeat = 0;
         let dragCurrentPos = { x: 0, y: 0 };
         let lastMouseY = 0;          
         let selectedNotes = [];
@@ -948,6 +983,7 @@
         let selectedCameraEvent = null;
         let copiedCameraEvent = null;
         let selectedEffectEvents = [];
+        let selectedBsSeriesKey = '';
         let copiedEffectEvents = [];
         let editingCameraEvent = null;
         let cameraLaneDialog = false;
@@ -991,6 +1027,49 @@
             const mode=[1,2,3].includes(Number(parts[1]))?Number(parts[1]):1;
             const duration=Math.max(0,Math.min(32,parseFloat(parts[2])||0));
             return {target,mode,duration};
+        }
+        function parseLaneFoldSpec(rawValue) {
+            const parts=String(rawValue??'0,0').split(','),target=Number(parts[0]),duration=Number(parts[1]);
+            return {target:Number.isFinite(target)?Math.max(-100,Math.min(100,target)):0,duration:Number.isFinite(duration)?Math.max(0,Math.min(32,duration)):0};
+        }
+        function laneFoldAtBeat(beat,events=layerData(currentDifficulty,1).changeEvents) {
+            let from=0,target=0,start=0,duration=0;
+            for(const event of events.filter(e=>e.type==='LANE_FOLD').sort((a,b)=>a.beat-b.beat)){
+                if(event.beat>beat)break;
+                from+= (target-from)*(duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration)));
+                const spec=parseLaneFoldSpec(event.val);target=spec.target;start=event.beat;duration=spec.duration;
+            }
+            return from+(target-from)*(duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
+        }
+        function laneFoldCenterY(amount,lanes=TOTAL_LANES) {
+            if(Math.abs(amount)<.00001)return 0;
+            const step=2.3/lanes;
+            return Array.from({length:lanes},(_,i)=>mapLaneFold({x:-1.15+(i+.5)*step,y:0,z:0},amount,lanes).y).reduce((a,b)=>a+b,0)/lanes;
+        }
+        function mapLaneFold(point,amount,lanes=TOTAL_LANES,liftScale=1) {
+            if(Math.abs(amount)<.00001)return point;
+            const step=2.3/lanes,turn=2*Math.PI/lanes*Math.min(1,Math.abs(amount)/100);
+            let totalX=0,totalY=0;
+            for(let i=0;i<lanes;i++){const a=(i-(lanes-1)/2)*turn;totalX+=step*Math.cos(a);totalY+=step*Math.sin(a);}
+            const lane=Math.max(0,Math.min(lanes-1,Math.floor((point.x+1.15)/step)));
+            let x=-totalX/2,y=-totalY/2;
+            for(let i=0;i<lane;i++){const a=(i-(lanes-1)/2)*turn;x+=step*Math.cos(a);y+=step*Math.sin(a);}
+            const a=(lane-(lanes-1)/2)*turn,along=point.x-(-1.15+lane*step);
+            const height=.004+(point.y-.004)*liftScale,sign=Math.sign(amount);
+            return {...point,x:x+along*Math.cos(a)-sign*height*Math.sin(a),y:sign*(y+along*Math.sin(a))+height*Math.cos(a)};
+        }
+        function drawFoldedQuad(points,amount,paint,liftScale=1) {
+            if(Math.abs(amount)<.00001){paint(points);return;}
+            const [a,b,c,d]=points,lerp=(v,w,t)=>({x:v.x+(w.x-v.x)*t,y:v.y+(w.y-v.y)*t,z:v.z+(w.z-v.z)*t});
+            if(points.length!==4||b.x<=a.x+.000001){paint(points.map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale)));return;}
+            const step=2.3/TOTAL_LANES,left=a.x,right=b.x;
+            for(let at=left;at<right-.000001;){
+                const seam=Math.floor((at+1.15+.000001)/step)+1;
+                let next=Math.min(right,-1.15+seam*step);if(next<=at+.000001)next=right;
+                const t0=(at-left)/(right-left),t1=(next-left)/(right-left);
+                paint([lerp(a,b,t0),lerp(a,b,t1),lerp(d,c,t1),lerp(d,c,t0)].map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale)));
+                at=next;
+            }
         }
         function parseJudgementLineSpec(rawValue) {
             const parts=String(rawValue ?? '').split(',');
@@ -1057,12 +1136,18 @@
         }
 
         function parseChangeValue(type, rawValue) {
+            if(type==='LANE_FOLD'){const spec=parseLaneFoldSpec(rawValue);return `${spec.target},${spec.duration}`;}
             if(type==='JUDGE_LINE'){const spec=parseJudgementLineSpec(rawValue);return spec.positions.join(';')+','+spec.duration+','+spec.mode;}
             if (type === 'SIG') return normalizeTimeSignature(rawValue);
             if (type === 'LANE') return String(rawValue || '100').trim();
             if (type === 'CAMERA') return String(rawValue || '(0,2.5,-6)1,0').trim();
             if (type === 'CAMERA_ADV') return String(rawValue || '(0,2.5,-6),(0,0,0)1,0').trim();
-            if (type === 'LANE_VIS' || type === 'UI_VIS') return String(rawValue || '0,1').trim();
+            if (type === 'LANE_VIS' && String(rawValue).includes(';')) {
+                const [values,duration='0']=String(rawValue).split(',');
+                const targets=values.split(';').map(value=>Math.max(0,Math.min(100,Number(value))));
+                return targets.join(';')+','+Math.max(0,Math.min(32,Number(duration)||0));
+            }
+            if (type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS') return String(rawValue || '0,1').trim();
             const numeric = parseFloat(rawValue);
             if (type === 'NS') {const ns=parseNsSpec(rawValue);return `${ns.target},${ns.mode},${ns.duration}`;}
             if (type === 'FILTER') {
@@ -1390,7 +1475,7 @@
         }
 
         function pickGuideSettingsAt(beat, lane) {
-            const guide = notes.find(n => n.lane === lane && n.type === 'guide' && beat >= n.beat && beat <= n.endBeat);
+            const guide = notes.find(n => n.type === 'guide' && lane >= n.lane && lane < n.lane + largeNoteSpan(n) && beat >= n.beat && beat <= n.endBeat);
             if (!guide) return false;
             if (isGuideColorEyedropper) {
                 document.getElementById('guide-color').value = normalizeHexColor(getGuideColor(guide));
@@ -1541,6 +1626,7 @@
                     const delta = e.deltaY * 0.005;
                     viewBeat = Math.max(0, viewBeat + delta);
                 }
+                if(isDragging && isSelectMode)calculateSelection();
             }, { passive: false });
 
             window.addEventListener('keydown', e => {
@@ -1570,8 +1656,10 @@
                     copiedCameraEvent = copiedEffectEvents.length === 1 ? copiedEffectEvents[0] : null;
                     return;
                 }
-                if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV' && (copiedEffectEvents.length > 0 || copiedNotes.length > 0) && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) {
+                if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyV' || e.code === 'KeyB') && (copiedEffectEvents.length > 0 || copiedNotes.length > 0) && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) && !document.activeElement?.isContentEditable && !e.isComposing && !testPlay?.active) {
                     e.preventDefault();
+                    if(e.repeat)return;
+                    const mirrorPaste=e.code==='KeyB';
                     const targetBeat = Math.max(0, getSnappedBeat(viewBeat));
                     const beatOffset = targetBeat - copiedSelectionBeat;
                     const pasted = copiedEffectEvents.map(event => {
@@ -1583,13 +1671,14 @@
                         const copy = JSON.parse(JSON.stringify(note));
                         copy.beat = Math.max(0, (note.beat || 0) + beatOffset);
                         if (Number.isFinite(note.endBeat)) copy.endBeat = Math.max(copy.beat, note.endBeat + beatOffset);
+                        if(mirrorPaste && note.type!=='laneOpacity')copy.lane=TOTAL_LANES+2-note.lane-largeNoteSpan(note);
                         return copy;
                     });
                     if(pastedNotes.some(note=>Array.from({length:Math.max(0,Math.min(TOTAL_LANES,note.lane+largeNoteSpan(note)-1)-Math.max(1,note.lane)+1)},(_,i)=>Math.max(1,note.lane)+i).some(lane=>
                         occupiedByOtherLayer(note.beat,lane) || (note.type==='long'&&occupiedByOtherLayer(note.endBeat,lane))))) {
                         alert('貼り付け先の別レイヤーに、同じレーン・同じ実時間のノーツがあります。');return;
                     }
-                    if(currentLayer!==1 && pasted.some(event=>['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','CAMERA','CAMERA_ADV'].includes(event.type))) {
+                    if(currentLayer!==1 && pasted.some(event=>['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(event.type))) {
                         alert('この演出はレイヤー1にのみ貼り付けできます。');return;
                     }
                     recordUndo();
@@ -1720,7 +1809,7 @@
         function getMaxChartBeat() {
             let max = MINIMAP_MAX_BEAT;
             if (audioBuffer) {
-                max = timeToBeat(audioBuffer.duration);
+                max = timeToBeat(audioBuffer.duration + chartOffsetSeconds());
             }
             notes.forEach(n => {
                 const b = (n.type === 'long' || n.type === 'guide') ? n.endBeat : n.beat;
@@ -1768,7 +1857,7 @@
                 if (n.type === 'guide') {
                     const yEnd = beatToMinimapY(n.endBeat);
                     minimapCtx.fillStyle = colorWithAlpha(getGuideColor(n), getGuideOpacityMode(n) === 'fade' ? getGuideOpacityValue(n) * 0.35 : getGuideOpacityValue(n) * 0.65);
-                    minimapCtx.fillRect(nX, yEnd, nW, y - yEnd);
+                    minimapCtx.fillRect(nX, yEnd, nW * largeNoteSpan(n), y - yEnd);
                 } else if (n.type === 'long') {
                     const yEnd = beatToMinimapY(n.endBeat);
                     minimapCtx.fillStyle = 'rgba(187, 128, 255, 0.5)';
@@ -1883,7 +1972,11 @@
         function changeBadgeCondition(index,key,value){const condition=selectedBadge()?.conditions[index];if(!condition)return;recordUndo();condition[key]=value;if(key==='metric')condition.value=0;refreshBadgeFields();syncToGame();}
         function setBadgePreset(preset){const badge=selectedBadge();if(!badge||badge.conditions.length&&!confirm('選択中の称号の条件を置き換えますか？'))return;recordUndo();badge.conditions=preset==='fc'?[{metric:'bad',op:'<=',value:0},{metric:'miss',op:'<=',value:0}]:preset==='score'?[{metric:'score',op:'>=',value:900000}]:[{metric:'rank',op:'>=',value:0}];refreshBadgeFields();syncToGame();}
         function effectiveAudioFile() { return String(chartData[currentDifficulty]?.audio || document.getElementById('meta-song').value).trim(); }
-        function effectiveOffsetSeconds() { return (chartData[currentDifficulty]?.audioOffsetMs ?? (parseFloat(document.getElementById('meta-offset').value) || 0)) / 1000; }
+        function chartOffsetSeconds() { return Math.max(0,Math.min(30,(Number(document.getElementById('meta-chart-offset').value)||0)/1000)); }
+        function effectiveOffsetSeconds() {
+            const audioOffsetMs=chartData[currentDifficulty]?.audioOffsetMs ?? (parseFloat(document.getElementById('meta-offset').value) || 0);
+            return audioOffsetMs / 1000 + chartOffsetSeconds();
+        }
         function refreshDifficultyAudioFields() {
             const data=chartData[currentDifficulty];
             document.getElementById('meta-difficulty-link').value=data.externalLink || '';
@@ -1975,9 +2068,9 @@
             updateLargeNoteAnchor();
         }
 
-        function isLargeTool(type) { return ['large','largeHold','largeLong','largeDamage'].includes(type); }
+        function isLargeTool(type) { return ['large','largeHold','largeLong','largeDamage','largeGuide'].includes(type); }
         function largeNoteSpan(note) {
-            return ['large','largeHold'].includes(note.type) ? Math.max(2, Number(note.size) || 2) : ['long','damage'].includes(note.type) ? Math.max(1, Number(note.size) || 1) : 1;
+            return ['large','largeHold'].includes(note.type) ? Math.max(2, Number(note.size) || 2) : ['long','damage','guide'].includes(note.type) ? Math.max(1, Number(note.size) || 1) : 1;
         }
 
         function noteOverlapsLanes(note, lanes = TOTAL_LANES) {
@@ -2077,8 +2170,11 @@
         const PREVIEW_NOTE_SPEED_KEY = 'hyperlane-editor-preview-note-speed';
         function setPreviewNoteSpeed(value, persist = true) {
             previewNoteSpeed=Math.max(.5,Math.min(10,parseFloat(value)||1.6));
+            testPlay.speed=previewNoteSpeed;
             document.getElementById('preview-note-speed').value = previewNoteSpeed;
             document.getElementById('preview-note-speed-value').textContent=previewNoteSpeed.toFixed(2);
+            document.getElementById('test-speed-range').value = previewNoteSpeed;
+            document.getElementById('test-speed-value').textContent=previewNoteSpeed.toFixed(2);
             if (persist) localStorage.setItem(PREVIEW_NOTE_SPEED_KEY, String(previewNoteSpeed));
             drawGame();
         }
@@ -2125,7 +2221,7 @@
         function cameraAtPreviewBeat(targetBeat) {
             let from = {x:0,y:2.5,z:-6,rx:0,ry:0,rz:0}, to = {...from}, start = 0, duration = 0, mode = 1, advanced = false, transitionFromAdvanced = false;
             const lookAngles = position => {
-                const dx=-position.x,dy=-position.y,dz=5-position.z,length=Math.hypot(dx,dy,dz)||1;
+                const dx=-position.x,dy=laneFoldCenterY(laneFoldAtBeat(targetBeat))-position.y,dz=5-position.z,length=Math.hypot(dx,dy,dz)||1;
                 return {rx:Math.asin(dy/length)*180/Math.PI,ry:Math.atan2(dx,dz)*180/Math.PI,rz:0};
             };
             const at = beat => {
@@ -2162,7 +2258,7 @@
             const gradient=gameCtx.createLinearGradient(0,0,0,h);
             gradient.addColorStop(0,'#070c16');gradient.addColorStop(1,'#02050a');
             gameCtx.fillStyle=gradient;gameCtx.fillRect(0,0,w,h);
-            const eye=cameraAtPreviewBeat(viewBeat),target={x:0,y:0,z:5};
+            const eye=cameraAtPreviewBeat(viewBeat),target={x:0,y:laneFoldCenterY(laneFoldAtBeat(viewBeat)),z:5};
             const normalize=v=>{const l=Math.hypot(v.x,v.y,v.z)||1;return{x:v.x/l,y:v.y/l,z:v.z/l};};
             const forward=eye.advanced?normalize({x:Math.cos(eye.rx*Math.PI/180)*Math.sin(eye.ry*Math.PI/180),y:Math.sin(eye.rx*Math.PI/180),z:Math.cos(eye.rx*Math.PI/180)*Math.cos(eye.ry*Math.PI/180)}):normalize({x:target.x-eye.x,y:target.y-eye.y,z:target.z-eye.z});
             let side=normalize({x:-forward.z,y:0,z:forward.x});
@@ -2182,21 +2278,26 @@
                 if(fill){gameCtx.fillStyle=fill;gameCtx.fill();}if(stroke){gameCtx.strokeStyle=stroke;gameCtx.lineWidth=width;gameCtx.stroke();}
             };
             const half=1.15,near=-4,far=52,laneWidth=half*2/TOTAL_LANES;
+            const fold=laneFoldAtBeat(viewBeat),foldProject=p=>project(mapLaneFold(p,fold));
             const cameraFever=feverSections.some(fs=>viewBeat>=fs.startBeat&&viewBeat<=fs.endBeat);
             for(let lane=0;lane<TOTAL_LANES;lane++){
                 const left=-half+lane*laneWidth,right=left+laneWidth;
-                polygon([{x:left,y:0,z:near},{x:right,y:0,z:near},{x:right,y:0,z:far},{x:left,y:0,z:far}],cameraFever?'rgba(255,255,255,.20)':lane%2?'rgba(11,25,44,.92)':'rgba(8,20,37,.92)',null);
+                drawFoldedQuad([{x:left,y:0,z:near},{x:right,y:0,z:near},{x:right,y:0,z:far},{x:left,y:0,z:far}],fold,ps=>polygon(ps,cameraFever?'rgba(255,255,255,.20)':lane%2?'rgba(11,25,44,.92)':'rgba(8,20,37,.92)',null));
             }
             for(let line=0;line<=TOTAL_LANES;line++){
-                const x=-half+line*laneWidth,a=project({x,y:.012,z:near}),b=project({x,y:.012,z:far});if(!a||!b)continue;
+                const x=-half+line*laneWidth,a=foldProject({x,y:.012,z:near}),b=foldProject({x,y:.012,z:far});if(!a||!b)continue;
                 gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle=line===0||line===TOTAL_LANES?'#55aad7':'#254d6e';gameCtx.lineWidth=line===0||line===TOTAL_LANES?2:1;gameCtx.stroke();
             }
             for(let z=4;z<=48;z+=4){
-                const a=project({x:-half,y:.022,z}),b=project({x:half,y:.022,z});if(!a||!b)continue;
-                gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle='rgba(90,170,230,.45)';gameCtx.lineWidth=1;gameCtx.stroke();
+                for(let lane=0;lane<TOTAL_LANES;lane++){
+                    const a=foldProject({x:-half+lane*laneWidth,y:.022,z}),b=foldProject({x:-half+(lane+1)*laneWidth,y:.022,z});if(!a||!b)continue;
+                    gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle='rgba(90,170,230,.45)';gameCtx.lineWidth=1;gameCtx.stroke();
+                }
             }
-            const judgeA=project({x:-half,y:.065,z:0}),judgeB=project({x:half,y:.065,z:0});
-            if(judgeA&&judgeB){gameCtx.beginPath();gameCtx.moveTo(judgeA.x,judgeA.y);gameCtx.lineTo(judgeB.x,judgeB.y);gameCtx.strokeStyle='#00ffff';gameCtx.lineWidth=3;gameCtx.stroke();}
+            for(let lane=0;lane<TOTAL_LANES;lane++){
+                const judgeA=foldProject({x:-half+lane*laneWidth,y:.065,z:0}),judgeB=foldProject({x:-half+(lane+1)*laneWidth,y:.065,z:0});
+                if(judgeA&&judgeB){gameCtx.beginPath();gameCtx.moveTo(judgeA.x,judgeA.y);gameCtx.lineTo(judgeB.x,judgeB.y);gameCtx.strokeStyle='#00ffff';gameCtx.lineWidth=3;gameCtx.stroke();}
+            }
             gameCtx.fillStyle='rgba(0,0,0,.68)';gameCtx.fillRect(5,h-43,w-10,38);
             gameCtx.fillStyle='#dbeafe';gameCtx.font='11px monospace';gameCtx.textAlign='left';gameCtx.fillText(`拍 ${viewBeat.toFixed(2)}  CAMERA (${eye.x.toFixed(2)}, ${eye.y.toFixed(2)}, ${eye.z.toFixed(2)})`,10,h-27);
             gameCtx.fillStyle='#7dd3fc';gameCtx.fillText(eye.advanced?`角度 (${eye.rx.toFixed(1)}, ${eye.ry.toFixed(1)}, ${eye.rz.toFixed(1)})`:'注視点 (0, 0, 5)',10,h-12);
@@ -2218,6 +2319,11 @@
             const gH = gameCanvas.height;
             const judgeY = gH - 40;
             const gameLaneW = gW / TOTAL_LANES;
+            const previewLaneTransparency=laneTransparencyAtBeat(viewBeat);
+            for(let lane=0;lane<TOTAL_LANES;lane++){
+                gameCtx.fillStyle=`rgba(11,25,44,${0.75*(1-previewLaneTransparency[lane])})`;
+                gameCtx.fillRect(lane*gameLaneW,0,gameLaneW,gH);
+            }
 
             const isFeverNow = feverSections.some(fs => viewBeat >= fs.startBeat && viewBeat <= fs.endBeat);
             if (isFeverNow) {
@@ -2228,17 +2334,21 @@
             gameCtx.strokeStyle = '#222'; 
             gameCtx.lineWidth = 1;
             for(let i=1; i<TOTAL_LANES; i++) {
+                gameCtx.globalAlpha=Math.max(1-previewLaneTransparency[i-1],1-previewLaneTransparency[i]);
                 gameCtx.beginPath();
                 gameCtx.moveTo(i * gameLaneW, 0); gameCtx.lineTo(i * gameLaneW, gH); gameCtx.stroke();
             }
+            gameCtx.globalAlpha=1;
 
             gameCtx.strokeStyle = '#00ffff';
             gameCtx.lineWidth = 3;
-            gameCtx.beginPath(); gameCtx.moveTo(0, judgeY); gameCtx.lineTo(gW, judgeY); gameCtx.stroke();
+            for(let lane=0;lane<TOTAL_LANES;lane++){gameCtx.globalAlpha=1-previewLaneTransparency[lane];gameCtx.beginPath();gameCtx.moveTo(lane*gameLaneW,judgeY);gameCtx.lineTo((lane+1)*gameLaneW,judgeY);gameCtx.stroke();}
+            gameCtx.globalAlpha=1;
 
             const previewTime=beatToTime(viewBeat);
             const speedScale=150*previewNoteSpeed/1.6;
-            for(const layerNumber of layerNumbers()) {
+            const chartWaiting=isPlaying && chartOffsetSeconds()>0 && previewTime<chartOffsetSeconds();
+            if(!chartWaiting) for(const layerNumber of layerNumbers()) {
                 const layer=layerData(currentDifficulty,layerNumber);
                 const layerBeat=timeToBeat(previewTime,layerNumber);
                 const timing=previewLayerTiming(layer);
@@ -2254,10 +2364,12 @@
 
                 const lx = (n.lane - 1) * gameLaneW;
                 if (n.type === 'guide') {
-                    fillGuideRect(gameCtx, lx, yStart, yEnd, gameLaneW, n);
+                    fillGuideRect(gameCtx, lx, yStart, yEnd, gameLaneW * largeNoteSpan(n), n);
                 } else if (n.type === 'long') {
                     gameCtx.fillStyle = n.color ? n.color + "4c" : 'rgba(187, 128, 255, 0.4)';
                     gameCtx.fillRect(lx + 4, yEnd, gameLaneW * largeNoteSpan(n) - 8, yStart - yEnd);
+                    gameCtx.fillStyle = 'rgba(236, 216, 255, 0.88)';
+                    gameCtx.fillRect(lx + gameLaneW * largeNoteSpan(n) / 2 - 0.75, Math.min(yStart, yEnd), 1.5, Math.abs(yStart - yEnd));
                     const startIsHold = !!n.holdStart;
                     const endIsHold = n.holdMode === 'holdEnd' || !!n.holdEnd;
                     gameCtx.fillStyle = startIsHold ? '#d4a727' : (n.color || '#bc8cff');
@@ -2283,7 +2395,7 @@
 
         function yToBeat(y) {
             let spontaneity = 1000;
-            if (audioBuffer) spontaneity = timeToBeat(audioBuffer.duration) + 10;
+            if (audioBuffer) spontaneity = timeToBeat(audioBuffer.duration + chartOffsetSeconds()) + 10;
             const baseY = canvas.height - 60;
             const targetScrollPos = getEditorScrollPos(viewBeat) + (baseY - y) / BEAT_HEIGHT;
             let low = 0, high = spontaneity;
@@ -2385,7 +2497,7 @@
         function beatToTimeForLayer(targetBeat, layerNumber=currentLayer) {
             const baseBPM = parseFloat(document.getElementById('meta-bpm').value) || 150;
             const offset = effectiveOffsetSeconds();
-            if (targetBeat <= 0) return offset;
+            if (targetBeat <= 0) return offset + targetBeat * 60 / baseBPM;
             let currentBeat = 0; let currentTime = offset; let currentBPM = baseBPM;
             const bpms = layerData(currentDifficulty,layerNumber).changeEvents.filter(e => e.type === 'BPM').slice().sort((a,b) => (a.beat || 0) - (b.beat || 0));
             for (let i = 0; i < bpms.length; i++) {
@@ -2450,7 +2562,7 @@
         function timeToBeat(targetTime,layerNumber=currentLayer) {
             const baseBPM = parseFloat(document.getElementById('meta-bpm').value) || 150;
             const offset = effectiveOffsetSeconds();
-            if (targetTime <= offset) return 0;
+            if (targetTime <= offset) return (targetTime - offset) * baseBPM / 60;
             let currentBeat = 0; let currentTime = offset; let currentBPM = baseBPM;
             const bpms = layerData(currentDifficulty,layerNumber).changeEvents.filter(e => e.type === 'BPM').slice().sort((a,b) => (a.beat || 0) - (b.beat || 0));
             for (let i = 0; i < bpms.length; i++) {
@@ -2502,8 +2614,9 @@
             } else {
                 playedNotesMap.clear();
                 previewPlaybackStartBeat = viewBeat;
+                const chartStartSeconds = viewBeat <= 0 && chartOffsetSeconds() > 0 ? 0 : beatToTime(viewBeat);
                 if (!audioBuffer) {
-                    startTime = performance.now() - (beatToTime(viewBeat) * 1000 / playbackRate);
+                    startTime = performance.now() - (chartStartSeconds * 1000 / playbackRate);
                     isPlaying = true;
                     document.getElementById('play-btn').textContent = "停止 (Space)";
                     return;
@@ -2512,10 +2625,10 @@
                 audioSource.buffer = audioBuffer;
                 audioSource.playbackRate.value = playbackRate;
                 audioSource.connect(bgmGainNode);
-                const chartStartSeconds = beatToTime(viewBeat);
-                const audioStartSeconds = Math.max(0, chartStartSeconds);
-                startTime = audioCtx.currentTime - (audioStartSeconds / playbackRate);
-                audioSource.start(0, audioStartSeconds);
+                const audioStartSeconds = chartStartSeconds - chartOffsetSeconds();
+                startTime = audioCtx.currentTime - (chartStartSeconds / playbackRate);
+                if(audioStartSeconds<0) audioSource.start(audioCtx.currentTime-audioStartSeconds/playbackRate,0);
+                else audioSource.start(0,Math.min(audioStartSeconds,audioBuffer.duration));
                 isPlaying = true;
                 document.getElementById('play-btn').textContent = "停止 (Space)";
             }
@@ -2566,6 +2679,24 @@
             const inBpm = mouseX >= bpmLaneX && mouseX <= bpmLaneX + BPM_LANE_WIDTH;
             const inSig = mouseX >= sigLaneX && mouseX <= sigLaneX + SIG_LANE_WIDTH;
             if (effectLanePage === 2) {
+                if(inBpm){
+                    for(let i=changeEvents.length-1;i>=0;i--){
+                        const event=changeEvents[i];if(event.type!=='LANE_FOLD')continue;
+                        const duration=parseLaneFoldSpec(event.val).duration;
+                        const a=beatToY(event.beat),b=beatToY(event.beat+duration);
+                        if(mouseY>=Math.min(a,b)-8&&mouseY<=Math.max(a,b)+8)return event;
+                    }
+                    return null;
+                }
+                if(inBs){
+                    for(let i=changeEvents.length-1;i>=0;i--){
+                        const event=changeEvents[i];if(event.type!=='STAGE_VIS')continue;
+                        const duration=Math.max(0,parseFloat(String(event.val).split(',')[1])||0);
+                        const a=beatToY(event.beat),b=beatToY(event.beat+duration);
+                        if(mouseY>=Math.min(a,b)-8&&mouseY<=Math.max(a,b)+8)return event;
+                    }
+                    return null;
+                }
                 if(!inCamera)return null;
                 for(let i=changeEvents.length-1;i>=0;i--){
                     const event=changeEvents[i];if(event.type!=='JUDGE_LINE')continue;
@@ -2648,10 +2779,40 @@
             if (e.shiftKey) {
                 isSelectMode = true; isDragging = true;
                 dragStartPos = { x: mouseX, y: mouseY }; dragCurrentPos = { x: mouseX, y: mouseY };
+                dragStartBeat = rawBeat;
                 return;
             }
 
             if (effectLanePage === 2 && mouseX >= cameraLaneX) {
+                if(mouseX>=bpmLaneX&&mouseX<=bpmLaneX+BPM_LANE_WIDTH){
+                    const hit=findEffectEventAt(mouseX,mouseY);
+                    if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection();openSelectedEffectEditor();return;}
+                    activeDialogBeat=snappedBeat;editingCameraEvent=null;
+                    document.getElementById('dialog-beat-disp').textContent=snappedBeat.toFixed(2);
+                    document.getElementById('gimmick-dialog-title').textContent='レーン折り曲げの追加';
+                    document.getElementById('dialog-type').value='LANE_FOLD';
+                    document.getElementById('lane-fold-target').value='0';
+                    document.getElementById('lane-fold-slider').value='0';
+                    document.getElementById('lane-fold-duration').value='1';
+                    updateGimmickDialogFields();
+                    document.getElementById('dialog-overlay').style.display='block';
+                    document.getElementById('gimmick-dialog').style.display='flex';
+                    return;
+                }
+                if(mouseX>=bsLaneX&&mouseX<=bsLaneX+BS_LANE_WIDTH){
+                    const hit=findEffectEventAt(mouseX,mouseY);
+                    if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection();openSelectedEffectEditor();return;}
+                    activeDialogBeat=snappedBeat;editingCameraEvent=null;
+                    document.getElementById('dialog-beat-disp').textContent=snappedBeat.toFixed(2);
+                    document.getElementById('gimmick-dialog-title').textContent='星座表示の変更';
+                    document.getElementById('dialog-type').value='STAGE_VIS';
+                    document.getElementById('visibility-target').value='0';
+                    document.getElementById('visibility-duration').value='1';
+                    updateGimmickDialogFields();
+                    document.getElementById('dialog-overlay').style.display='block';
+                    document.getElementById('gimmick-dialog').style.display='flex';
+                    return;
+                }
                 if(mouseX<=cameraLaneX+CAMERA_LANE_WIDTH){
                     const hit=findEffectEventAt(mouseX,mouseY);
                     if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection();}
@@ -2667,6 +2828,7 @@
                 document.getElementById('dialog-beat-disp').textContent = snappedBeat.toFixed(2);
                 document.getElementById('gimmick-dialog-title').textContent = type === 'LANE_VIS' ? 'レーン表示の変更' : 'UI表示の変更';
                 document.getElementById('dialog-type').value = type;
+                document.getElementById('visibility-scope').value = 'all';
                 document.getElementById('visibility-target').value = '0';
                 document.getElementById('visibility-duration').value = '1';
                 updateGimmickDialogFields();
@@ -2765,10 +2927,11 @@
 
             // Delete the Large note actually under the pointer before tool-specific placement.
             // Keep Hold endpoint toggles and an in-progress two-point placement intact.
-            if (longStartBeat === null && !['guide','laneOpacity'].includes(currentNoteType)) {
+            if (longStartBeat === null && !['guide','largeGuide','laneOpacity'].includes(currentNoteType)) {
                 const largeHit = notes.findIndex(n => {
-                    if (largeNoteSpan(n)<=1 || lane<n.lane || lane>=n.lane+largeNoteSpan(n)) return false;
+                    if (n.type==='guide' || largeNoteSpan(n)<=1 || lane<n.lane || lane>=n.lane+largeNoteSpan(n)) return false;
                     if(n.type==='long') {
+                        if(currentNoteType==='hold'||currentNoteType==='largeHold')return false;
                         const endpoint=currentNoteType==='hold' &&
                             Math.min(Math.abs(snappedBeat-n.beat),Math.abs(snappedBeat-n.endBeat))<=Math.max(.03,18/BEAT_HEIGHT);
                         return !endpoint && snappedBeat>=n.beat && snappedBeat<=n.endBeat;
@@ -2778,7 +2941,7 @@
                 if(largeHit>=0){recordUndo();notes.splice(largeHit,1);draw();return;}
             }
 
-            if (isLargeTool(currentNoteType) && currentNoteType !== 'largeLong') {
+            if (isLargeTool(currentNoteType) && !['largeLong','largeGuide'].includes(currentNoteType)) {
                 const size = largeNoteSize;
                 const startLane = lane - largeNoteAnchor;
                 const placedType = currentNoteType === 'largeDamage' ? 'damage' : currentNoteType;
@@ -2812,8 +2975,8 @@
                 return;
             }
 
-            if (currentNoteType === 'guide') {
-                const existingGuideIdx = notes.findIndex(n => n.lane === lane && n.type === 'guide' && snappedBeat >= n.beat && snappedBeat <= n.endBeat);
+            if (currentNoteType === 'guide' || currentNoteType === 'largeGuide') {
+                const existingGuideIdx = notes.findIndex(n => n.type === 'guide' && lane >= n.lane && lane < n.lane + largeNoteSpan(n) && snappedBeat >= n.beat && snappedBeat <= n.endBeat);
                 if (existingGuideIdx >= 0 && longStartBeat === null) {
                     recordUndo();
                     notes.splice(existingGuideIdx, 1);
@@ -2821,13 +2984,13 @@
                 }
                 if (longStartBeat === null) {
                     longStartBeat = snappedBeat;
-                    longStartLane = lane;
+                    longStartLane = currentNoteType === 'largeGuide' ? lane - largeNoteAnchor : lane;
                 } else {
                     let bStart = Math.min(longStartBeat, snappedBeat);
                     let bEnd = Math.max(longStartBeat, snappedBeat);
                     if (bStart === bEnd) bEnd += 0.25; 
                     recordUndo();
-                    notes.push({ beat: bStart, endBeat: bEnd, lane: longStartLane, type: 'guide', color: document.getElementById('guide-color').value, guideOpacityMode: document.getElementById('guide-opacity-mode').value, guideOpacity: getGuideOpacityValue() });
+                    notes.push({ beat: bStart, endBeat: bEnd, lane: longStartLane, type: 'guide', size: currentNoteType === 'largeGuide' ? largeNoteSize : 1, color: document.getElementById('guide-color').value, guideOpacityMode: document.getElementById('guide-opacity-mode').value, guideOpacity: getGuideOpacityValue() });
                     longStartBeat = null;
                     longStartLane = null;
                 }
@@ -2885,7 +3048,7 @@
             if (existingIndex >= 0) { recordUndo(); notes.splice(existingIndex, 1); return; }
             
             const existingLongIdx = notes.findIndex(n => n.lane === lane && n.type === 'long' && snappedBeat >= n.beat && snappedBeat <= n.endBeat);
-            if (existingLongIdx >= 0) { recordUndo(); notes.splice(existingLongIdx, 1); return; }
+            if (existingLongIdx >= 0 && currentNoteType !== 'hold') { recordUndo(); notes.splice(existingLongIdx, 1); return; }
 
             if(rejectOverlappingLayerNote(snappedBeat,lane))return;
             recordUndo();
@@ -2917,13 +3080,14 @@
         }
 
         function calculateSelection() {
+            dragStartPos.y = beatToY(dragStartBeat);
             const x1 = Math.min(dragStartPos.x, dragCurrentPos.x); const x2 = Math.max(dragStartPos.x, dragCurrentPos.x);
             const y1 = Math.min(dragStartPos.y, dragCurrentPos.y); const y2 = Math.max(dragStartPos.y, dragCurrentPos.y);
             const cameraLaneX = START_X + TOTAL_LANES * LANE_WIDTH + CAMERA_LANE_GAP;
             const bsLaneX = cameraLaneX + CAMERA_LANE_WIDTH + BS_LANE_GAP;
             const bpmLaneX = bsLaneX + BS_LANE_WIDTH + BPM_LANE_GAP;
             const sigLaneX = bpmLaneX + BPM_LANE_WIDTH + SIG_LANE_GAP;
-            const effectLanes = effectLanePage === 2 ? { JUDGE_LINE: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH] } : effectLanePage === 1 ? {
+            const effectLanes = effectLanePage === 2 ? { JUDGE_LINE: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], STAGE_VIS: [bsLaneX, bsLaneX + BS_LANE_WIDTH], LANE_FOLD: [bpmLaneX, bpmLaneX+BPM_LANE_WIDTH] } : effectLanePage === 1 ? {
                 LANE_VIS: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], UI_VIS: [bsLaneX, bsLaneX + BS_LANE_WIDTH], NS: [bpmLaneX, bpmLaneX + BPM_LANE_WIDTH], FILTER: [sigLaneX, sigLaneX + SIG_LANE_WIDTH], GLITCH: [sigLaneX, sigLaneX + SIG_LANE_WIDTH]
             } : {
                 CAMERA: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], CAMERA_ADV: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH],
@@ -2932,9 +3096,9 @@
             selectedEffectEvents = changeEvents.filter(event => {
                 const laneBounds = effectLanes[event.type];
                 if (!laneBounds || x2 < laneBounds[0] || x1 > laneBounds[1]) return false;
-                if (event.type === 'JUDGE_LINE' || event.type === 'CAMERA' || event.type === 'CAMERA_ADV' || event.type === 'NS' || event.type === 'FILTER' || event.type === 'GLITCH' || event.type === 'LANE_VIS' || event.type === 'UI_VIS') {
+                if (event.type === 'JUDGE_LINE' || event.type === 'CAMERA' || event.type === 'CAMERA_ADV' || event.type === 'NS' || event.type === 'FILTER' || event.type === 'GLITCH' || event.type === 'LANE_VIS' || event.type === 'UI_VIS' || event.type === 'STAGE_VIS' || event.type === 'LANE_FOLD') {
                     const spec = event.type.endsWith('_VIS') ? null : parseCameraPreviewValue(event.val);
-                    const duration = event.type === 'JUDGE_LINE' ? parseJudgementLineSpec(event.val).duration : event.type === 'NS' ? parseNsSpec(event.val).duration : (event.type.endsWith('_VIS') || event.type === 'GLITCH' || event.type === 'FILTER') ? Math.max(0, parseFloat(String(event.val).split(',')[event.type === 'FILTER' ? 2 : 1]) || 0) : cameraTotalDuration(spec);
+                    const duration = event.type === 'JUDGE_LINE' ? parseJudgementLineSpec(event.val).duration : event.type === 'NS' ? parseNsSpec(event.val).duration : event.type==='LANE_FOLD' ? parseLaneFoldSpec(event.val).duration : (event.type.endsWith('_VIS') || event.type === 'GLITCH' || event.type === 'FILTER') ? Math.max(0, parseFloat(String(event.val).split(',')[event.type === 'FILTER' ? 2 : 1]) || 0) : cameraTotalDuration(spec);
                     const eventY1 = beatToY(event.beat), eventY2 = beatToY(event.type==='JUDGE_LINE'?judgementLineVisualEndBeat(event):event.type==='FILTER'||event.type==='GLITCH'?filterVisualEndBeat(event):event.beat+duration);
                     const top = Math.min(eventY1, eventY2), bottom = Math.max(eventY1, eventY2);
                     return Math.max(bottom, top + 7) >= y1 && top <= y2;
@@ -2943,7 +3107,7 @@
                 return eventY + 8 >= y1 && eventY - 8 <= y2;
             });
             selectedCameraEvent = selectedEffectEvents.length === 1 ? selectedEffectEvents[0] : null;
-            const selectType = currentNoteType === 'guide' ? 'guide' : (currentNoteType === 'laneOpacity' ? 'laneOpacity' : 'note');
+            const selectType = currentNoteType === 'guide' || currentNoteType === 'largeGuide' ? 'guide' : (currentNoteType === 'laneOpacity' ? 'laneOpacity' : 'note');
             selectedNotes = x1 <= START_X + TOTAL_LANES * LANE_WIDTH ? notes.filter(n => {
                 if (selectType === 'guide' && n.type !== 'guide') return false;
                 if (selectType === 'laneOpacity' && n.type !== 'laneOpacity') return false;
@@ -2963,6 +3127,19 @@
 
         function updateSelection() {
             const info = document.getElementById('select-info'); const zone = document.getElementById('batch-edit-zone');
+            const bsZone = document.getElementById('bs-series-zone');
+            const bsEvents = selectedEffectEvents.length > 1 && selectedEffectEvents.every(event => event.type === 'BS')
+                ? selectedEffectEvents.slice().sort((a,b) => a.beat - b.beat) : [];
+            bsZone.style.display = bsEvents.length ? 'flex' : 'none';
+            if (bsEvents.length) {
+                const key = bsEvents.map(event => event.beat).join('|');
+                if (key !== selectedBsSeriesKey) {
+                    document.getElementById('bs-series-start').value = bsEvents[0].val;
+                    document.getElementById('bs-series-end').value = bsEvents[bsEvents.length - 1].val;
+                    selectedBsSeriesKey = key;
+                }
+                updateBsSeriesPreview();
+            } else selectedBsSeriesKey = '';
             if (selectedEffectEvents.length > 0) {
                 info.textContent = `選択中のイベント: ${selectedEffectEvents.length}コ` + (selectedEffectEvents.length === 1 ? ` (${selectedEffectEvents[0].type} / ${selectedEffectEvents[0].beat.toFixed(2)}拍)` : ''); zone.style.display = 'none';
             } else if (selectedCameraEvent) {
@@ -2975,6 +3152,39 @@
                 const ssValues = [...new Set(selectedNotes.map(n => Number.isFinite(+n.ss) ? +n.ss : null))];
                 if (ssValues.length === 1 && ssValues[0] !== null) document.getElementById('note-ss-value').value = ssValues[0];
             } else { info.textContent = `選択中のオブジェクト: 0コ`; zone.style.display = 'none'; }
+        }
+
+        function calculateBsSeries(start, end, count) {
+            if (!Number.isFinite(start) || !Number.isFinite(end) || count < 2) return null;
+            const step = (end - start) / (count - 1);
+            return Array.from({length:count}, (_,i) => i === count - 1 ? end : Number((start + step * i).toFixed(6)));
+        }
+
+        function updateBsSeriesPreview() {
+            const preview = document.getElementById('bs-series-preview');
+            const startInput = document.getElementById('bs-series-start').value;
+            const endInput = document.getElementById('bs-series-end').value;
+            const events = selectedEffectEvents.filter(event => event.type === 'BS');
+            if (!startInput.trim() || !endInput.trim()) { preview.textContent = '開始値と終了値を入力してください。'; return; }
+            const values = calculateBsSeries(Number(startInput), Number(endInput), events.length);
+            if (!values || values.some(value => !Number.isFinite(value))) { preview.textContent = '有効な数値を入力してください。'; return; }
+            const step = Number(((values.at(-1) - values[0]) / (values.length - 1)).toFixed(6));
+            preview.textContent = `${values.length}個 / 刻み ${step >= 0 ? '+' : ''}${step} / ${values[0]} → ${values.at(-1)}`;
+        }
+
+        function applyBsSeries() {
+            const events = selectedEffectEvents.filter(event => event.type === 'BS').slice().sort((a,b) => a.beat - b.beat);
+            if (events.length < 2 || events.length !== selectedEffectEvents.length) return;
+            const startInput = document.getElementById('bs-series-start').value;
+            const endInput = document.getElementById('bs-series-end').value;
+            if (!startInput.trim() || !endInput.trim()) { alert('開始値と終了値を入力してください。'); return; }
+            const values = calculateBsSeries(Number(startInput), Number(endInput), events.length);
+            if (!values || values.some(value => !Number.isFinite(value))) { alert('有効な数値を入力してください。'); return; }
+            recordUndo();
+            events.forEach((event,i) => { event.val = values[i]; });
+            updateGimmickList();
+            updateSelection();
+            draw(); drawGame();
         }
 
         function applySsToSelected() {
@@ -3137,7 +3347,7 @@
         function openSelectedEffectEditor() {
             if (!selectedCameraEvent) return;
             if(selectedCameraEvent.type==='JUDGE_LINE'){openJudgementLineDialog(selectedCameraEvent.beat,selectedCameraEvent);return;}
-            if (selectedCameraEvent.type === 'BS' || selectedCameraEvent.type === 'NS' || selectedCameraEvent.type === 'BPM' || selectedCameraEvent.type === 'SIG' || selectedCameraEvent.type === 'FILTER' || selectedCameraEvent.type === 'GLITCH' || selectedCameraEvent.type === 'LANE_VIS' || selectedCameraEvent.type === 'UI_VIS') {
+            if (selectedCameraEvent.type === 'BS' || selectedCameraEvent.type === 'NS' || selectedCameraEvent.type === 'BPM' || selectedCameraEvent.type === 'SIG' || selectedCameraEvent.type === 'FILTER' || selectedCameraEvent.type === 'GLITCH' || selectedCameraEvent.type === 'LANE_VIS' || selectedCameraEvent.type === 'UI_VIS' || selectedCameraEvent.type === 'STAGE_VIS' || selectedCameraEvent.type === 'LANE_FOLD') {
                 editingCameraEvent = selectedCameraEvent;
                 activeDialogBeat = selectedCameraEvent.beat;
                 document.getElementById('dialog-beat-disp').textContent = selectedCameraEvent.beat.toFixed(2);
@@ -3150,6 +3360,12 @@
                     document.getElementById('ns-mode').value=String(ns.mode);
                     document.getElementById('ns-duration').value=ns.duration;
                 }
+                if (selectedCameraEvent.type === 'LANE_FOLD') {
+                    const spec=parseLaneFoldSpec(selectedCameraEvent.val);
+                    document.getElementById('lane-fold-target').value=spec.target;
+                    document.getElementById('lane-fold-slider').value=spec.target;
+                    document.getElementById('lane-fold-duration').value=spec.duration;
+                }
                 if (selectedCameraEvent.type === 'FILTER' || selectedCameraEvent.type === 'GLITCH') {
                     const parts=String(selectedCameraEvent.val).split(',');
                     const legacy=selectedCameraEvent.type === 'GLITCH';
@@ -3161,8 +3377,17 @@
                 }
                 if (selectedCameraEvent.type.endsWith('_VIS')) {
                     const parts = String(selectedCameraEvent.val).split(',');
-                    document.getElementById('visibility-target').value = parseFloat(parts[0]) >= 50 ? '100' : '0';
-                    document.getElementById('visibility-duration').value = parseFloat(parts[1]) || 0;
+                    const each=selectedCameraEvent.type==='LANE_VIS'&&parts[0].includes(';');
+                    document.getElementById('visibility-scope').value=each?'each':'all';
+                    if(each){
+                        updateGimmickDialogFields();
+                        const values=parts[0].split(';');
+                        document.querySelectorAll('.lane-transparency-value').forEach((input,lane)=>input.value=values[lane]??0);
+                        document.getElementById('lane-transparency-duration').value=parseFloat(parts[1])||0;
+                    }else{
+                        document.getElementById('visibility-target').value = parseFloat(parts[0]) >= 50 ? '100' : '0';
+                        document.getElementById('visibility-duration').value = parseFloat(parts[1]) || 0;
+                    }
                 }
                 updateGimmickDialogFields();
                 document.getElementById('dialog-overlay').style.display = 'block';
@@ -3217,12 +3442,18 @@
             const filter = type === 'FILTER';
             const judgementLine = type === 'JUDGE_LINE';
             document.getElementById('judgement-line-value-group').style.display=judgementLine?'flex':'none';
-            const visibility = type === 'LANE_VIS' || type === 'UI_VIS';
-            document.getElementById('dialog-value-group').style.display = camera || visibility || ns || filter || judgementLine ? 'none' : 'flex';
+            const visibility = type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS';
+            const eachLane=type==='LANE_VIS'&&document.getElementById('visibility-scope').value==='each';
+            const laneInputs=document.getElementById('lane-transparency-inputs');
+            if(laneInputs.children.length!==TOTAL_LANES)laneInputs.innerHTML=Array.from({length:TOTAL_LANES},(_,lane)=>`<label style="font-size:11px;">${lane+1} レーン <input class="lane-transparency-value" type="number" min="0" max="100" step="any" value="0"></label>`).join('');
+            document.getElementById('dialog-value-group').style.display = camera || visibility || ns || filter || judgementLine || type==='LANE_FOLD' ? 'none' : 'flex';
+            document.getElementById('lane-fold-value-group').style.display = type==='LANE_FOLD' ? 'flex' : 'none';
             document.getElementById('ns-value-group').style.display = ns ? 'flex' : 'none';
             document.getElementById('filter-value-group').style.display = filter ? 'flex' : 'none';
             if(filter)updateFilterModeHint();
-            document.getElementById('visibility-value-group').style.display = visibility ? 'flex' : 'none';
+            document.getElementById('visibility-scope-group').style.display = type==='LANE_VIS' ? 'flex' : 'none';
+            document.getElementById('visibility-value-group').style.display = visibility&&!eachLane ? 'flex' : 'none';
+            document.getElementById('lane-transparency-group').style.display = eachLane ? 'flex' : 'none';
             document.getElementById('camera-value-group').style.display = camera ? 'flex' : 'none';
             document.getElementById('camera-rotation-group').style.display = type === 'CAMERA_ADV' ? 'grid' : 'none';
         }
@@ -3281,13 +3512,15 @@
 
         function saveGimmickDialog() {
             const type = document.getElementById('dialog-type').value;
-            if(currentLayer!==1 && ['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','CAMERA','CAMERA_ADV'].includes(type)) {
+            if(currentLayer!==1 && ['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type)) {
                 alert('この演出はレイヤー1でのみ設定できます。'); return;
             }
             const judgementLineValue=type==='JUDGE_LINE'?judgementLineDialogValue():undefined;
             if(judgementLineValue===null)return;
             const rawVal = type==='JUDGE_LINE'?judgementLineValue:(type === 'CAMERA' || type === 'CAMERA_ADV') ? cameraDialogValue() :
-                (type === 'LANE_VIS' || type === 'UI_VIS') ? `${document.getElementById('visibility-target').value},${Math.max(0,Math.min(32,parseFloat(document.getElementById('visibility-duration').value) || 0))}` :
+                type === 'LANE_FOLD' ? `${document.getElementById('lane-fold-target').value},${document.getElementById('lane-fold-duration').value}` :
+                type==='LANE_VIS'&&document.getElementById('visibility-scope').value==='each' ? `${[...document.querySelectorAll('.lane-transparency-value')].map(input=>Math.max(0,Math.min(100,Number(input.value)||0))).join(';')},${Math.max(0,Math.min(32,parseFloat(document.getElementById('lane-transparency-duration').value)||0))}` :
+                (type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS') ? `${document.getElementById('visibility-target').value},${Math.max(0,Math.min(32,parseFloat(document.getElementById('visibility-duration').value) || 0))}` :
                 type === 'NS' ? `${document.getElementById('ns-target').value},${document.getElementById('ns-mode').value},${document.getElementById('ns-duration').value}` :
                 type === 'FILTER' ? `${document.getElementById('filter-kind').value},${document.getElementById('filter-strength').value},${document.getElementById('filter-duration').value},${document.getElementById('filter-mode').value},${document.getElementById('filter-target').value}` : document.getElementById('dialog-val').value.trim();
             const val = parseChangeValue(type, rawVal);
@@ -3301,7 +3534,7 @@
                 closeGimmickDialog();
                 return;
             }
-            const exist = changeEvents.find(e => e.type === type && Math.abs(e.beat - activeDialogBeat) < 0.01);
+            const exist = changeEvents.find(e => e.type === type && Math.abs(e.beat - activeDialogBeat) < 0.01 && (type!=='LANE_VIS'||String(e.val).includes(';')===String(val).includes(';')));
             recordUndo();
             if(exist) exist.val = val; else changeEvents.push({ beat: activeDialogBeat, type: type, val: val });
             updateGimmickList(); closeGimmickDialog();
@@ -3367,12 +3600,12 @@
             if (waveformData.length > 0) {
                 ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
                 const pointsPerSecond = 20; const maxWidth = TOTAL_LANES * LANE_WIDTH;
-                const startTimeVisible = beatToTime(Math.max(0, maxRenderBeat));
-                const endTimeVisible = beatToTime(Math.max(0, minRenderBeat));
+                const startTimeVisible = beatToTime(Math.max(0, maxRenderBeat)) - chartOffsetSeconds();
+                const endTimeVisible = beatToTime(Math.max(0, minRenderBeat)) - chartOffsetSeconds();
                 const startIdx = Math.max(0, Math.floor(startTimeVisible * pointsPerSecond) - 5);
                 const endIdx = Math.min(waveformData.length - 1, Math.ceil(endTimeVisible * pointsPerSecond) + 5);
                 for (let idx = startIdx; idx <= endIdx; idx++) {
-                    const t = idx / pointsPerSecond; const b = timeToBeat(t); const y = beatToY(b);
+                    const t = idx / pointsPerSecond; const b = timeToBeat(t + chartOffsetSeconds()); const y = beatToY(b);
                     if (y < 0 || y > canvas.height) continue;
                     const amp = waveformData[idx] * (maxWidth / 2);
                     ctx.fillRect(START_X + (maxWidth/2) - amp, y - 1, amp * 2, 2);
@@ -3433,7 +3666,7 @@
             });
 
             changeEvents.forEach(e => {
-                if (e.type === 'JUDGE_LINE' || e.type === 'CAMERA' || e.type === 'CAMERA_ADV' || e.type === 'BS' || e.type === 'NS' || e.type === 'BPM' || e.type === 'SIG' || e.type === 'FILTER' || e.type === 'GLITCH' || e.type === 'LANE_VIS' || e.type === 'UI_VIS') return;
+                if (e.type === 'JUDGE_LINE' || e.type === 'CAMERA' || e.type === 'CAMERA_ADV' || e.type === 'BS' || e.type === 'NS' || e.type === 'BPM' || e.type === 'SIG' || e.type === 'FILTER' || e.type === 'GLITCH' || e.type === 'LANE_VIS' || e.type === 'UI_VIS' || e.type === 'STAGE_VIS' || e.type === 'LANE_FOLD') return;
                 if (e.beat < minRenderBeat - 1 || e.beat > maxRenderBeat + 1) return;
                 const y = beatToY(e.beat); ctx.strokeStyle = '#ff55ff'; ctx.lineWidth = 2;
                 ctx.beginPath(); ctx.moveTo(START_X, y); ctx.lineTo(START_X + TOTAL_LANES * LANE_WIDTH, y); ctx.stroke();
@@ -3570,7 +3803,7 @@
                         ctx.fillStyle=`rgba(${lane.color},0.72)`;ctx.fillRect(lane.x+3,top,CAMERA_LANE_WIDTH-6,height);
                         ctx.strokeStyle=selectedEffects.has(e)?'#fff':`rgba(${lane.color},0.95)`;ctx.lineWidth=selectedEffects.has(e)?3:1;ctx.strokeRect(lane.x+3,top,CAMERA_LANE_WIDTH-6,height);
                         ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
-                        ctx.fillText(parseFloat(parts[0])>=50?'表示':'非表示',lane.x+CAMERA_LANE_WIDTH/2,top+Math.min(11,height/2));
+                        ctx.fillText(lane.type==='LANE_VIS'&&parts[0].includes(';')?'各レーン':(parseFloat(parts[0])>=50?'表示':'非表示'),lane.x+CAMERA_LANE_WIDTH/2,top+Math.min(11,height/2));
                     });
                     ctx.fillStyle=`rgb(${lane.color})`;ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText(lane.label,lane.x+CAMERA_LANE_WIDTH/2,15);
                 }
@@ -3644,6 +3877,40 @@
                     ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(parseJudgementLineSpec(event.val).mode!=='INSTANT'?'変化':'固定',x+width/2,Math.max(24,top+9));
                 }
                 ctx.fillStyle='#9de9da';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText('判定線',x+width/2,15);
+                const starX=x+CAMERA_LANE_WIDTH+BS_LANE_GAP;
+                ctx.fillStyle='rgba(160,130,240,.08)';ctx.fillRect(starX,0,BS_LANE_WIDTH,canvas.height);
+                ctx.strokeStyle='rgba(180,150,255,.65)';ctx.lineWidth=1;ctx.strokeRect(starX,0,BS_LANE_WIDTH,canvas.height);
+                for(let b=cameraGridStart;b<=maxRenderBeat+cameraGridStep;b+=cameraGridStep){
+                    const y=beatToY(b);ctx.strokeStyle=Math.abs(b-Math.round(b))<.001?'rgba(255,255,255,.32)':'rgba(160,130,240,.13)';
+                    ctx.beginPath();ctx.moveTo(starX,y);ctx.lineTo(starX+BS_LANE_WIDTH,y);ctx.stroke();
+                }
+                for(const event of changeEvents){
+                    if(event.type!=='STAGE_VIS')continue;
+                    const parts=String(event.val).split(','),duration=Math.max(0,parseFloat(parts[1])||0);
+                    if(event.beat+duration<minRenderBeat-1||event.beat>maxRenderBeat+1)continue;
+                    const a=beatToY(event.beat),b=beatToY(event.beat+duration),top=Math.min(a,b),height=Math.max(8,Math.abs(a-b));
+                    ctx.fillStyle='rgba(145,105,215,.72)';ctx.fillRect(starX+3,top,BS_LANE_WIDTH-6,height);
+                    ctx.strokeStyle=selectedEffects.has(event)?'#fff':'#d2bcff';ctx.lineWidth=selectedEffects.has(event)?3:1;ctx.strokeRect(starX+3,top,BS_LANE_WIDTH-6,height);
+                    ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(parseFloat(parts[0])>=50?'表示':'非表示',starX+BS_LANE_WIDTH/2,top+Math.min(11,height/2));
+                }
+                ctx.fillStyle='#d2bcff';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText('星座',starX+BS_LANE_WIDTH/2,15);
+                const foldX=starX+BS_LANE_WIDTH+BPM_LANE_GAP;
+                ctx.fillStyle='rgba(88,205,235,.08)';ctx.fillRect(foldX,0,BPM_LANE_WIDTH,canvas.height);
+                ctx.strokeStyle='rgba(88,205,235,.65)';ctx.lineWidth=1;ctx.strokeRect(foldX,0,BPM_LANE_WIDTH,canvas.height);
+                for(let b=cameraGridStart;b<=maxRenderBeat+cameraGridStep;b+=cameraGridStep){
+                    const y=beatToY(b);ctx.strokeStyle=Math.abs(b-Math.round(b))<.001?'rgba(255,255,255,.32)':'rgba(88,205,235,.13)';
+                    ctx.beginPath();ctx.moveTo(foldX,y);ctx.lineTo(foldX+BPM_LANE_WIDTH,y);ctx.stroke();
+                }
+                for(const event of changeEvents){
+                    if(event.type!=='LANE_FOLD')continue;
+                    const spec=parseLaneFoldSpec(event.val);
+                    if(event.beat+spec.duration<minRenderBeat-1||event.beat>maxRenderBeat+1)continue;
+                    const a=beatToY(event.beat),b=beatToY(event.beat+spec.duration),top=Math.min(a,b),height=Math.max(14,Math.abs(a-b));
+                    ctx.fillStyle='rgba(62,163,205,.76)';ctx.fillRect(foldX+3,top,BPM_LANE_WIDTH-6,height);
+                    ctx.strokeStyle=selectedEffects.has(event)?'#fff':'#b5f2ff';ctx.lineWidth=selectedEffects.has(event)?3:1;ctx.strokeRect(foldX+3,top,BPM_LANE_WIDTH-6,height);
+                    ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(spec.target),foldX+BPM_LANE_WIDTH/2,top+8);
+                }
+                ctx.fillStyle='#8de8ff';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText('FOLD',foldX+BPM_LANE_WIDTH/2,15);
             }
             ctx.fillStyle='#8b949e';ctx.font='10px Arial';ctx.textAlign='left';ctx.textBaseline='alphabetic';
             ctx.fillText((effectLanePage+1)+'/3  ← →',START_X+TOTAL_LANES*LANE_WIDTH+CAMERA_LANE_GAP,canvas.height-8);
@@ -3655,10 +3922,12 @@
                 if (currentNoteType === 'long' || currentNoteType === 'largeLong') {
                     const width=LANE_WIDTH*(currentNoteType==='largeLong'?largeNoteSize:1);
                     ctx.fillStyle = 'rgba(187, 128, 255, 0.15)'; ctx.fillRect(x + 8, Math.min(ys, ye), width - 16, Math.abs(ys - ye));
+                    ctx.fillStyle = 'rgba(236, 216, 255, 0.65)'; ctx.fillRect(x + width / 2 - 1, Math.min(ys, ye), 2, Math.abs(ys - ye));
                     ctx.fillStyle = 'rgba(187, 128, 255, 0.5)'; ctx.fillRect(x + 4, ys - 6, width - 8, 12); ctx.fillRect(x + 4, ye - 6, width - 8, 12);
-                } else if (currentNoteType === 'guide') {
-                    ctx.fillStyle = 'rgba(16, 185, 129, 0.1)'; ctx.fillRect(x, Math.min(ys, ye), LANE_WIDTH, Math.abs(ys - ye));
-                    ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)'; ctx.lineWidth = 2; ctx.strokeRect(x, Math.min(ys, ye), LANE_WIDTH, Math.abs(ys - ye));
+                } else if (currentNoteType === 'guide' || currentNoteType === 'largeGuide') {
+                    const width = LANE_WIDTH * (currentNoteType === 'largeGuide' ? largeNoteSize : 1);
+                    ctx.fillStyle = 'rgba(16, 185, 129, 0.1)'; ctx.fillRect(x, Math.min(ys, ye), width, Math.abs(ys - ye));
+                    ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)'; ctx.lineWidth = 2; ctx.strokeRect(x, Math.min(ys, ye), width, Math.abs(ys - ye));
                 } else if (currentNoteType === 'laneOpacity') {
                     const left = START_X; const width = TOTAL_LANES * LANE_WIDTH;
                     ctx.fillStyle = 'rgba(88, 166, 255, 0.14)'; ctx.fillRect(left, Math.min(ys, ye), width, Math.abs(ys - ye));
@@ -3694,6 +3963,10 @@
                         if(Math.max(y,endY)<-20||Math.min(y,endY)>canvas.height+20)continue;
                         ctx.fillStyle=ghost.type==='guide'?'#10b981':'#bc8cff';
                         ctx.fillRect(x+8,Math.min(y,endY),LANE_WIDTH*largeNoteSpan(ghost)-16,Math.abs(y-endY));
+                        if(ghost.type==='long'){
+                            ctx.fillStyle='rgba(236, 216, 255, 0.8)';
+                            ctx.fillRect(x+LANE_WIDTH*largeNoteSpan(ghost)/2-1,Math.min(y,endY),2,Math.abs(y-endY));
+                        }
                     } else if(y<-20||y>canvas.height+20)continue;
                     ctx.fillStyle=ghost.type==='large'?'#6fa88b':ghost.type==='largeHold'?'#d4a727':'#cbd5e1';ctx.fillRect(x+4,y-6,LANE_WIDTH*largeNoteSpan(ghost)-8,12);
                 }
@@ -3724,6 +3997,8 @@
                     const ys = beatToY(n.beat); const ye = beatToY(n.endBeat);
                     ctx.fillStyle = customColor ? customColor + "4c" : 'rgba(187, 128, 255, 0.3)';
                     ctx.fillRect(x + 8, ye, LANE_WIDTH * largeNoteSpan(n) - 16, ys - ye);
+                    ctx.fillStyle = 'rgba(236, 216, 255, 0.88)';
+                    ctx.fillRect(x + LANE_WIDTH * largeNoteSpan(n) / 2 - 1, Math.min(ys, ye), 2, Math.abs(ys - ye));
                     const startIsHold = !!n.holdStart;
                     const endIsHold = n.holdMode === 'holdEnd' || !!n.holdEnd;
                     ctx.fillStyle = startIsHold ? '#d4a727' : (customColor || '#bc8cff');
@@ -3732,8 +4007,9 @@
                     ctx.fillRect(x + 4, ye - (endIsHold ? 8 : 6), LANE_WIDTH * largeNoteSpan(n) - 8, endIsHold ? 16 : 12);
                 } else if (n.type === 'guide') {
                     const ys = beatToY(n.beat); const ye = beatToY(n.endBeat);
-                    fillGuideRect(ctx, x, ys, ye, LANE_WIDTH, n);
-                    ctx.strokeStyle = getGuideColor(n); ctx.lineWidth = 2; ctx.strokeRect(x, ye, LANE_WIDTH, ys - ye);
+                    const width = LANE_WIDTH * largeNoteSpan(n);
+                    fillGuideRect(ctx, x, ys, ye, width, n);
+                    ctx.strokeStyle = getGuideColor(n); ctx.lineWidth = 2; ctx.strokeRect(x, ye, width, ys - ye);
                 } else if (n.type === 'laneOpacity') {
                     const ys = beatToY(n.beat); const ye = beatToY(n.endBeat);
                     const left = START_X; const width = TOTAL_LANES * LANE_WIDTH;
@@ -3781,6 +4057,7 @@
             ctx.beginPath(); ctx.moveTo(START_X, judgeLineY); ctx.lineTo(START_X + TOTAL_LANES * LANE_WIDTH, judgeLineY); ctx.stroke();
 
             if (isDragging && isSelectMode) {
+                dragStartPos.y = beatToY(dragStartBeat);
                 ctx.strokeStyle = 'rgba(255, 235, 59, 0.8)'; ctx.lineWidth = 1; ctx.fillStyle = 'rgba(255, 235, 59, 0.1)';
                 ctx.fillRect(dragStartPos.x, dragStartPos.y, dragCurrentPos.x - dragStartPos.x, dragCurrentPos.y - dragStartPos.y);
                 ctx.strokeRect(dragStartPos.x, dragStartPos.y, dragCurrentPos.x - dragStartPos.x, dragCurrentPos.y - dragStartPos.y);
@@ -3806,6 +4083,7 @@
                 nativeAudioRequest++;
                 if(isPlaying)togglePlayback();audioBuffer=null;waveformData=[];
                 document.getElementById('meta-offset').value=0;
+                document.getElementById('meta-chart-offset').value=0;
                 document.getElementById('meta-preview-start').value=0;
                 document.getElementById('meta-preview-end').value=16;
                 document.getElementById('meta-song').value='';
@@ -3851,6 +4129,10 @@
                     else if (line.startsWith('OFFSET:')) {
                         const seconds = parseFloat(line.replace('OFFSET:', '').trim());
                         document.getElementById('meta-offset').value = Number.isFinite(seconds) ? Math.round(seconds * 1000 * 1000) / 1000 : 0;
+                    }
+                    else if (line.startsWith('CHART_OFFSET:')) {
+                        const seconds = Number(line.slice('CHART_OFFSET:'.length).trim());
+                        document.getElementById('meta-chart-offset').value = Number.isFinite(seconds) && seconds >= 0 && seconds <= 30 ? Math.round(seconds * 1000000) / 1000 : 0;
                     }
                     else if (line.startsWith('PREVIEW:')) {
                         const range = line.replace('PREVIEW:', '').trim().split('-').map(v => parseFloat(v.trim()));
@@ -3909,7 +4191,7 @@
                             const type = parts[1].trim();
                             if (type === 'TS' || type === 'LANE') return;
                             const rawVal = parts.slice(2).join(',').trim();
-                            if(activeImportLayer===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','CAMERA','CAMERA_ADV'].includes(type))
+                            if(activeImportLayer===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type))
                                 layerData(activeImportDiff,activeImportLayer).changeEvents.push({ beat: parseFloat(parts[0]), type: type, val: parseChangeValue(type, rawVal) });
                         }
                     } else {
@@ -3926,7 +4208,7 @@
                             if (eBStr.endsWith('G')) { type = 'guide'; eBStr = eBStr.replace('G',''); } else if (eBStr.endsWith('H')) { holdEnd = true; eBStr = eBStr.replace('H',''); }
                             const note = { beat: parseFloat(sBStr), endBeat: parseFloat(eBStr), lane: lane, type: type };
                             const size=Number(parts.slice(2).map(p=>p.trim()).find(p=>/^SIZE=/i.test(p))?.slice(5));
-                            if(type==='long' && Number.isSafeInteger(size) && size>=2)note.size=size;
+                            if((type==='long' || type==='guide') && Number.isSafeInteger(size) && size>=2)note.size=size;
                             if (holdStart) note.holdStart = true;
                             if (holdEnd) note.holdEnd = true;
                             if (color) note.color = color;
@@ -3997,7 +4279,8 @@
             window.chrome.webview.postMessage(JSON.stringify({type:'chart-overview',
                 title:document.getElementById('meta-title').value,composer:document.getElementById('meta-composer').value,
                 difficulty:currentDifficulty,level:String(data.levelLabel || data.level || ''),lanes:TOTAL_LANES,
-                currentLayer,layers:layerNumbers().map(number=>({number,notes:layerData(currentDifficulty,number).notes.map(note=>({...note,size:largeNoteSpan(note)}))}))}));
+                bpm:Number(document.getElementById('meta-bpm').value)||120,timeSignature:getInitialTimeSignature().text,
+                currentLayer,layers:layerNumbers().map(number=>({number,notes:layerData(currentDifficulty,number).notes.map(note=>({...note,size:largeNoteSpan(note)})),changes:layerData(currentDifficulty,number).changeEvents.filter(e=>e.type==='BPM'||e.type==='SIG').map(e=>({beat:e.beat,type:e.type,val:String(e.val)}))}))}));
         }
 
         function exportChart(nativeTest = false) {
@@ -4016,6 +4299,9 @@
             output.push(`TIMESIG: ${getInitialTimeSignature().text}`);
             const offsetMs = parseFloat(document.getElementById('meta-offset').value) || 0;
             output.push(`OFFSET: ${(offsetMs / 1000).toFixed(3)}`);
+            const chartOffsetMs = Number(document.getElementById('meta-chart-offset').value);
+            if(!Number.isFinite(chartOffsetMs) || chartOffsetMs < 0 || chartOffsetMs > 30000){alert('譜面オフセットは0～30000 msで入力してください。');return;}
+            if(chartOffsetMs>0) output.push(`CHART_OFFSET: ${(chartOffsetMs / 1000).toFixed(3)}`);
             const previewStart = Math.max(0, parseFloat(document.getElementById('meta-preview-start').value) || 0);
             const previewEnd = Math.max(previewStart + 0.25, parseFloat(document.getElementById('meta-preview-end').value) || 16);
             output.push(`PREVIEW: ${previewStart}-${previewEnd}`);
@@ -4072,7 +4358,7 @@
                 const layer=layerData(d,layerNumber);
                 if(layerNumber>1 && !layer.notes.length && !layer.changeEvents.length) continue;
                 output.push(`LAYER: ${layerNumber}`);
-                const exportedChanges = layer.changeEvents.filter(e => e.type !== 'TS' && e.type !== 'LANE' && (layerNumber===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','CAMERA','CAMERA_ADV'].includes(e.type)));
+                const exportedChanges = layer.changeEvents.filter(e => e.type !== 'TS' && e.type !== 'LANE' && (layerNumber===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(e.type)));
                 exportedChanges.sort((a,b) => (a.beat || 0) - (b.beat || 0));
                 exportedChanges.forEach(e => { output.push(`CHANGE: ${formatChartBeat(e.beat)}, ${e.type}, ${formatChangeValue(e)}`); });
                 
@@ -4300,13 +4586,15 @@
                 let max=-Infinity;for(const item of result){max=Math.max(max,item.end);item.prefixEnd=max;}return result;
             };
             for(const layer of testPlay.layers.values()){
-                layer.guideIndex=make(layer.notes.filter(n=>n.type==='guide'&&testNoteEligible(n)),layer);
+                // A Guide remains visible if its body crosses the test-play start position.
+                layer.guideIndex=make(layer.notes.filter(n=>n.type==='guide'&&(testPlay.timing.get(n)?.end??-Infinity)>=testPlay.anchorSeconds-.000001),layer);
                 layer.noteIndex=make(layer.notes.filter(n=>n.type!=='guide'&&n.type!=='laneOpacity'&&testNoteEligible(n)),layer);
             }
             // Public aggregate indexes are also used by diagnostics; rendering queries each layer separately.
             testPlay.guideIndex=[...testPlay.layers.values()].flatMap(l=>l.guideIndex);
             testPlay.noteIndex=[...testPlay.layers.values()].flatMap(l=>l.noteIndex);
             const lastSeconds=testPlay.playNotes.reduce((max,n)=>Math.max(max,testPlay.timing.get(n).end),testPlay.anchorSeconds);
+            testPlay.endSeconds=Math.max((audioBuffer?.duration||0)+chartOffsetSeconds(),lastSeconds+0.13);
             const lastBeat=testLayerTimeToBeat(lastSeconds,testPlay.layers.get(1))+80;
             // Bar lines and all global effects belong to layer 1, regardless of the editing layer.
             const old=changeEvents;try{changeEvents=master.changeEvents;testPlay.measureIndex=getMeasureLineBeats(Math.max(0,testPlay.startBeat-16),lastBeat).map(beat=>({beat,scrollStart:getTestPlayScrollPos(beat),start:getTestPlayScrollPos(beat),end:getTestPlayScrollPos(beat),prefixEnd:getTestPlayScrollPos(beat)}));}finally{changeEvents=old;}
@@ -4335,6 +4623,7 @@
         }
         function startTestPlay(restart=false) {
             if(!audioBuffer){alert('先に譜面の音源を読み込んでください。');return;}
+            if (!restart) testPlay.speed=previewNoteSpeed;
             if(isPlaying) togglePlayback();
             if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
             if(!bgmGainNode){bgmGainNode=audioCtx.createGain();bgmGainNode.connect(audioCtx.destination);}
@@ -4352,9 +4641,10 @@
             testPlay.clockAt=audioCtx.currentTime; testPlay.states=new Map();testPlay.held.clear();testPlay.combo=0;testPlay.judge='';testPlay.finished=false;
             testPlay.keys=(TEST_KEYS[TOTAL_LANES]||TEST_KEYS[8]).slice();
             const source=audioCtx.createBufferSource(); source.buffer=audioBuffer;source.connect(bgmGainNode);testPlay.source=source;
-            if(testPlay.startSeconds>=0) source.start(0,Math.min(testPlay.startSeconds,audioBuffer.duration));
-            else source.start(audioCtx.currentTime-testPlay.startSeconds,0);
-            source.onended=()=>{if(testPlay.active&&!testPlay.finished){testPlay.finished=true;exitTestPlay();}};
+            const audioStartSeconds=testPlay.startSeconds-chartOffsetSeconds();
+            if(audioStartSeconds>=0) source.start(0,Math.min(audioStartSeconds,audioBuffer.duration));
+            else source.start(audioCtx.currentTime-audioStartSeconds,0);
+            source.onended=()=>{testPlay.source=null;};
             document.getElementById('test-play-overlay').classList.add('active');
             resizeTestPlay();cancelAnimationFrame(testPlay.frame);testPlay.frame=requestAnimationFrame(testPlayLoop);
         }
@@ -4373,6 +4663,7 @@
             let from=1,to=1,start=0,duration=0;
             for(const event of testPlay.visibilityEvents?.[type] || []){
                 const parts=String(event.val).split(',');
+                if(type==='LANE_VIS'&&parts[0].includes(';'))continue;
                 const eventDuration=Math.max(0,parseFloat(parts[1])||0);
                 if(event.beat>beat && !(beat<0 && event.beat===0 && eventDuration===0)){
                     if(beat<0 && event.beat===0)continue;
@@ -4386,9 +4677,26 @@
             return from+(to-from)*(duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
         }
 
+        function laneTransparencyAtBeat(beat,events=layerData(currentDifficulty,1).changeEvents) {
+            let from=Array(TOTAL_LANES).fill(0),to=from.slice(),start=0,duration=0;
+            for(const event of events.filter(e=>e.type==='LANE_VIS'&&String(e.val).includes(';')).sort((a,b)=>a.beat-b.beat)){
+                if(event.beat>beat)break;
+                const progress=duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration));
+                from=from.map((value,lane)=>value+(to[lane]-value)*progress);
+                const [values,beats='0']=String(event.val).split(',');
+                const targets=values.split(';').map(Number);
+                if(targets.length!==TOTAL_LANES||targets.some(value=>!Number.isFinite(value)))continue;
+                to=targets.map(value=>Math.max(0,Math.min(100,value))/100);
+                start=event.beat;duration=Math.max(0,Number(beats)||0);
+            }
+            const progress=duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration));
+            return from.map((value,lane)=>value+(to[lane]-value)*progress);
+        }
+
         function testCoveredHeld(note) { for(let lane=Math.max(1,note.lane);lane<=Math.min(TOTAL_LANES,note.lane+largeNoteSpan(note)-1);lane++)if(testPlay.held.has(lane))return true;return false; }
         function updateTestJudgements(beat) {
             const now=testSongSeconds();
+            if(chartOffsetSeconds()>0&&now<chartOffsetSeconds())return;
             for(const note of testPlay.playNotes){
                 if(note.type==='guide'||note.type==='laneOpacity'||!testNoteEligible(note))continue;
                 const state=testStateFor(note);if(state.done)continue;
@@ -4407,7 +4715,7 @@
                     continue;
                 }
                 if(note.type==='damage'){if(ms>=80){state.done=true;testRegisterJudge(testCoveredHeld(note)?4:0);}continue;}
-                if(note.type==='long'&&note.holdStart&&!state.started&&ms>=0&&ms<=60&&testCoveredHeld(note)){state.started=true;testRegisterJudge(0);testPlaySE();continue;}
+                if(note.type==='long'&&!state.started&&ms>=0&&ms<=130&&testCoveredHeld(note)){state.started=true;testRegisterJudge(0);testPlaySE();continue;}
                 if(note.type==='long'&&state.started&&note.holdEnd&&now>=end&&testCoveredHeld(note)){state.done=true;testRegisterJudge(0);testPlaySE();continue;}
                 if(!state.started&&ms>130){state.started=true;if(note.type!=='long')state.done=true;testRegisterJudge(4);}
                 else if(note.type==='long'&&state.started&&now-end>.13){state.done=true;testRegisterJudge(4);}
@@ -4415,8 +4723,9 @@
         }
         function hitTestLane(lane) {
             const now=testSongSeconds();let best=null,bestMs=999;
+            if(chartOffsetSeconds()>0&&now<chartOffsetSeconds())return;
             for(const note of testPlay.playNotes){const state=testStateFor(note);if(!testNoteEligible(note)||state.done||state.started||lane<note.lane||lane>=note.lane+largeNoteSpan(note)||note.type==='damage'||note.type==='guide'||note.type==='laneOpacity')continue;
-                const ms=(now-testPlay.timing.get(note).start)*1000;if((note.type==='hold'||note.type==='largeHold'||(note.type==='long'&&note.holdStart))&&(ms<0||ms>60))continue;if(Math.abs(ms)<Math.abs(bestMs)&&Math.abs(ms)<=120){best={note,state};bestMs=ms;}}
+                const ms=(now-testPlay.timing.get(note).start)*1000;if((note.type==='hold'||note.type==='largeHold')&&(ms<0||ms>60))continue;if(Math.abs(ms)<Math.abs(bestMs)&&Math.abs(ms)<=120){best={note,state};bestMs=ms;}}
             if(!best)return;const j=testJudgeIndex(bestMs);if(j<0)return;best.state.started=true;if(best.note.type!=='long')best.state.done=true;testRegisterJudge(j);testPlaySE();
         }
         function releaseTestLane(lane) {
@@ -4429,7 +4738,7 @@
             const canvas=document.getElementById('test-play-canvas'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
             g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,h);g.fillStyle='#02050a';g.fillRect(0,0,w,h);
             window.testPlayFilterBackground?.(canvas,beat);
-            const eye=cameraAtPreviewBeat(beat),target={x:0,y:0,z:5},norm=v=>{const l=Math.hypot(v.x,v.y,v.z)||1;return{x:v.x/l,y:v.y/l,z:v.z/l};};
+            const eye=cameraAtPreviewBeat(beat),target={x:0,y:laneFoldCenterY(laneFoldAtBeat(beat)),z:5},norm=v=>{const l=Math.hypot(v.x,v.y,v.z)||1;return{x:v.x/l,y:v.y/l,z:v.z/l};};
             const f=eye.advanced?norm({x:Math.cos(eye.rx*Math.PI/180)*Math.sin(eye.ry*Math.PI/180),y:Math.sin(eye.rx*Math.PI/180),z:Math.cos(eye.rx*Math.PI/180)*Math.cos(eye.ry*Math.PI/180)}):norm({x:-eye.x,y:-eye.y,z:5-eye.z});
             let s=norm({x:-f.z,y:0,z:f.x}),u={x:s.y*f.z-s.z*f.y,y:s.z*f.x-s.x*f.z,z:s.x*f.y-s.y*f.x};
             if(eye.advanced&&eye.rz){const a=eye.rz*Math.PI/180,c=Math.cos(a),q=Math.sin(a),o={...s};s={x:o.x*c+u.x*q,y:o.y*c+u.y*q,z:o.z*c+u.z*q};u={x:u.x*c-o.x*q,y:u.y*c-o.y*q,z:u.z*c-o.z*q};}
@@ -4441,29 +4750,43 @@
             const largeTexture=(left,right,nearZ,farZ,textureSource=testLargeTexture)=>{
                 const edge=Math.min((right-left)*.18,(right-left)/3),xs=[left,left+edge,right-edge,right];
                 for(let i=0;i<3;i++){
-                    const a=project({x:xs[i],y:.052,z:nearZ}),b=project({x:xs[i+1],y:.052,z:nearZ}),c=project({x:xs[i],y:.052,z:farZ});
-                    if(!a||!b||!c)return false;
-                    g.save();
-                    g.setTransform((b.x-a.x)/128,(b.y-a.y)/128,(c.x-a.x)/128,(c.y-a.y)/128,a.x,a.y);
-                    g.drawImage(textureSource,i*128,0,128,128,0,0,128,128);
-                    g.restore();
+                    const step=2.3/TOTAL_LANES;
+                    for(let x0=xs[i];x0<xs[i+1]-.000001;){
+                        const seam=-1.15+(Math.floor((x0+1.15+.000001)/step)+1)*step;
+                        let x1=Math.min(xs[i+1],seam);if(x1<=x0+.000001)x1=xs[i+1];
+                        const lift=1-.9*Math.abs(fold)/100;
+                        const a=project(mapLaneFold({x:x0,y:.052,z:nearZ},fold,TOTAL_LANES,lift)),b=project(mapLaneFold({x:x1,y:.052,z:nearZ},fold,TOTAL_LANES,lift)),c=project(mapLaneFold({x:x0,y:.052,z:farZ},fold,TOTAL_LANES,lift));
+                        if(!a||!b||!c)return false;
+                        const srcX=i*128+(x0-xs[i])/(xs[i+1]-xs[i])*128,srcWidth=(x1-x0)/(xs[i+1]-xs[i])*128;
+                        g.save();
+                        g.setTransform((b.x-a.x)/128,(b.y-a.y)/128,(c.x-a.x)/128,(c.y-a.y)/128,a.x,a.y);
+                        g.drawImage(textureSource,srcX,0,srcWidth,128,0,0,128,128);
+                        g.restore();
+                        x0=x1;
+                    }
                 }
                 return true;
             };
             const line3d=(a,b,color,width)=>{let da=depthOf(a),db=depthOf(b);if(da<=nearDepth&&db<=nearDepth)return;if(da<=nearDepth)a=intersect(a,b);else if(db<=nearDepth)b=intersect(b,a);const pa=project(a),pb=project(b);if(!pa||!pb)return;g.beginPath();g.moveTo(pa.x,pa.y);g.lineTo(pb.x,pb.y);g.strokeStyle=color;g.lineWidth=width;g.stroke();};
             const half=1.15,near=-12,far=52,noteFar=45,lw=2.3/TOTAL_LANES,scroll=getTestPlayScrollPos(beat),nsMultiplier=getTestPlayNsMultiplierAt(beat),zOf=b=>(getTestPlayScrollPos(b)-scroll)*testPlay.speed*10;
+            const songSeconds=testSongSeconds(),chartWaiting=chartOffsetSeconds()>0&&songSeconds<chartOffsetSeconds();
+            const fold=laneFoldAtBeat(beat),lanePoly=(ps,fill)=>drawFoldedQuad(ps,fold,vertices=>poly(vertices,fill),1-.9*Math.abs(fold)/100);
             window.drawMobileSideLights?.(poly,scroll,testPlay.speed,nsMultiplier);
             const judgementPositions=judgementLinePositionsAt(beat,testPlay.judgementLineEvents||[]);
-            const depthAtFraction=fraction=>{
+            const depthAtFraction=(fraction,lane)=>{
                 if(fraction<=0)return 0;if(fraction>=1)return noteFar;
-                const screenY=z=>project({x:0,y:0,z})?.y;
-                const nearY=screenY(0),farY=screenY(noteFar);
-                if(!Number.isFinite(nearY)||!Number.isFinite(farY)||Math.abs(farY-nearY)<1)return noteFar*fraction;
-                const targetY=nearY+(farY-nearY)*fraction;let low=0,high=noteFar;
+                const laneCenter=mapLaneFold({x:-half+(lane+.5)*lw,y:0,z:0},fold);
+                const screenY=z=>project({x:laneCenter.x,y:laneCenter.y,z})?.y;
+                let nearZ=0,nearY=screenY(nearZ);const farY=screenY(noteFar);
+                if(!Number.isFinite(nearY))for(const candidate of [.11,.25,.5,1,2,4]){
+                    nearY=screenY(candidate);if(Number.isFinite(nearY)){nearZ=candidate;break;}
+                }
+                if(!Number.isFinite(nearY)||!Number.isFinite(farY)||Math.abs(farY-nearY)<1)return nearZ+(noteFar-nearZ)*fraction;
+                const targetY=nearY+(farY-nearY)*fraction;let low=nearZ,high=noteFar;
                 for(let i=0;i<18;i++){const mid=(low+high)/2,y=screenY(mid);if(!Number.isFinite(y))break;if((y-targetY)*(farY-nearY)<0)low=mid;else high=mid;}
                 return(low+high)/2;
             };
-            const judgementDepths=judgementPositions.map(value=>depthAtFraction(value/100)),maxJudgementDepth=Math.max(0,...judgementDepths);
+            const judgementDepths=judgementPositions.map((value,lane)=>Math.max(depthAtFraction(value/100,lane),2*Math.abs(fold)/100)),maxJudgementDepth=Math.max(0,...judgementDepths);
             const fever=(testPlay.feverSections||feverSections).find(x=>beat>=x.startBeat&&beat<=x.endBeat);
             if(fever){
                 const elapsedBeat=beat-fever.startBeat,phase=elapsedBeat-Math.floor(elapsedBeat),pulse=Math.pow(1-phase,2),band=w*.14,maxAlpha=(205/255)*pulse;
@@ -4478,46 +4801,55 @@
                 g.fillStyle=leftAura;g.fillRect(0,0,band,h);
                 g.fillStyle=rightAura;g.fillRect(w-band,0,band,h);
             }
-            g.globalAlpha=visibilityAtBeat('LANE_VIS',beat);
-            for(let lane=1;lane<=TOTAL_LANES;lane++){const l=half-lane*lw;poly([{x:l,y:.004,z:near},{x:l+lw,y:.004,z:near},{x:l+lw,y:.004,z:far},{x:l,y:.004,z:far}],lane%2?'rgb(8,20,37)':'rgb(11,25,44)');}
-            for(let line=0;line<=TOTAL_LANES;line++){const x=-half+line*lw;line3d({x,y:.014,z:near},{x,y:.014,z:far},line===0||line===TOTAL_LANES?'rgb(85,170,215)':'rgb(37,77,110)',(line===0||line===TOTAL_LANES?2:1)*(devicePixelRatio||1));}
+            const trackVisibility=visibilityAtBeat('LANE_VIS',beat),laneTransparency=laneTransparencyAtBeat(beat);
+            for(let lane=1;lane<=TOTAL_LANES;lane++){g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);const l=half-lane*lw;lanePoly([{x:l,y:.004,z:near},{x:l+lw,y:.004,z:near},{x:l+lw,y:.004,z:far},{x:l,y:.004,z:far}],lane%2?'rgb(8,20,37)':'rgb(11,25,44)');}
+            for(let line=0;line<=TOTAL_LANES;line++){const left=TOTAL_LANES-line,right=left-1;g.globalAlpha=trackVisibility*Math.max(left<TOTAL_LANES?1-laneTransparency[left]:0,right>=0?1-laneTransparency[right]:0);const x=-half+line*lw;line3d(mapLaneFold({x,y:.014,z:near},fold),mapLaneFold({x,y:.014,z:far},fold),line===0||line===TOTAL_LANES?'rgb(85,170,215)':'rgb(37,77,110)',(line===0||line===TOTAL_LANES?2:1)*(devicePixelRatio||1));}
             g.globalAlpha=1;
             const unit=testPlay.speed*10,minScroll=scroll+near/unit,maxScroll=scroll+noteFar/unit;
-            g.globalAlpha=visibilityAtBeat('LANE_VIS',beat);
-            for(const record of visibleTestRecords(testPlay.measureIndex,minScroll,maxScroll)){const z=(record.scrollStart-scroll)*unit;poly([{x:-half,y:.022,z:z-.012},{x:half,y:.022,z:z-.012},{x:half,y:.022,z:z+.012},{x:-half,y:.022,z:z+.012}],'rgba(90,170,230,.39)');}
+            if(!chartWaiting)for(const record of visibleTestRecords(testPlay.measureIndex,minScroll,maxScroll)){const z=(record.scrollStart-scroll)*unit;for(let lane=1;lane<=TOTAL_LANES;lane++){g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);const x=half-lane*lw;lanePoly([{x,y:.022,z:z-.012},{x:x+lw,y:.022,z:z-.012},{x:x+lw,y:.022,z:z+.012},{x,y:.022,z:z+.012}],'rgba(90,170,230,.39)');}}
             g.globalAlpha=1;
-            const reverseExtent=Math.max(noteFar,Math.abs(near-maxJudgementDepth)),visible=[],songSeconds=testSongSeconds();
-            for(const layer of testPlay.layers.values()){
+            const reverseExtent=Math.max(noteFar,Math.abs(near-maxJudgementDepth)),visible=[];
+            if(!chartWaiting)for(const layer of testPlay.layers.values()){
                 const layerBeat=testLayerTimeToBeat(songSeconds,layer),layerScroll=testLayerScrollAt(layerBeat,layer),layerNs=previewLayerNsAt(layerBeat,layer.nsSegments);
-                const cullUnit=unit*Math.max(Math.abs(layerNs),.1)*layer.minSs,min=layerScroll-reverseExtent/cullUnit,max=layerScroll+reverseExtent/cullUnit;
+                // Match the rendered depth even when NS is 0.001 or zero.
+                // A 0.1 floor makes distant notes pop in just before judgement.
+                const cullUnit=unit*Math.abs(layerNs)*layer.minSs;
+                const min=cullUnit>0?layerScroll-reverseExtent/cullUnit:-Infinity;
+                const max=cullUnit>0?layerScroll+reverseExtent/cullUnit:Infinity;
                 for(const record of [...visibleTestRecords(layer.guideIndex,min,max),...visibleTestRecords(layer.noteIndex,min,max)])visible.push({...record,currentScroll:layerScroll,nsMultiplier:layerNs});
             }
             const segments=[];
             for(const record of visible){
                 const n=record.note;if(!noteOverlapsLanes(n))continue;
                 const first=Math.max(1,n.lane),last=Math.min(TOTAL_LANES,n.lane+largeNoteSpan(n)-1),offset=judgementDepths[first-1];
-                if(judgementDepths.slice(first,last).some(value=>Math.abs(value-offset)>.0001)){
-                    for(let lane=first;lane<=last;lane++)segments.push({record,lane,span:1,offset:judgementDepths[lane-1]});
+                if(n.type==='guide')segments.push({record,lane:n.lane,span:largeNoteSpan(n),offset});
+                else if(judgementDepths.slice(first-1,last).some(value=>Math.abs(value-offset)>.0001)){
+                    for(let lane=first;lane<=last;lane++){
+                        const segmentStart=lane===first?n.lane:lane;
+                        const segmentEnd=lane===last?n.lane+largeNoteSpan(n)-1:lane;
+                        segments.push({record,lane:segmentStart,span:segmentEnd-segmentStart+1,offset:judgementDepths[lane-1]});
+                    }
                 }else segments.push({record,lane:n.lane,span:largeNoteSpan(n),offset});
             }
             segments.sort((a,b)=>(b.record.scrollStart-b.record.currentScroll)*b.record.nsMultiplier-(a.record.scrollStart-a.record.currentScroll)*a.record.nsMultiplier);
             for(const segment of segments){const {record,lane,span,offset}=segment,n=record.note;const state=testStateFor(n);if(state.done&&!state.missed)continue;const ss=Number.isFinite(+n.ss)?Math.sign(+n.ss||1)*Math.max(.01,Math.min(1000,Math.abs(+n.ss))):1;let z=(record.scrollStart-record.currentScroll)*unit*record.nsMultiplier*ss+offset,end=(record.scrollEnd-record.currentScroll)*unit*record.nsMultiplier*ss+offset,l=half-(lane+span-1)*lw,r=half-(lane-1)*lw;
-                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;poly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else poly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar)poly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
-                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=(n.type==='long'&&n.holdStart)?'#ffd700':n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?'#ba85ff':n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;poly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');poly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
-            g.globalAlpha=visibilityAtBeat('LANE_VIS',beat);
+                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;lanePoly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar)lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
+                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?'#ba85ff':n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
+            g.globalAlpha=trackVisibility;
             for(let lane=1;lane<=TOTAL_LANES;lane++){
+                g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);
                 const l=half-lane*lw,z=judgementDepths[lane-1];
-                poly([{x:l,y:.065,z:z-.028},{x:l+lw,y:.065,z:z-.028},{x:l+lw,y:.065,z:z+.028},{x:l,y:.065,z:z+.028}],'#00ffff');
+                lanePoly([{x:l,y:.065,z:z-.028},{x:l+lw,y:.065,z:z-.028},{x:l+lw,y:.065,z:z+.028},{x:l,y:.065,z:z+.028}],'#00ffff');
             }
             g.globalAlpha=1;
             g.globalAlpha=visibilityAtBeat('UI_VIS',beat);
             const scale=devicePixelRatio||1;g.textAlign='center';g.textBaseline='middle';if(testPlay.combo>0){g.font=`bold ${34*scale}px Arial`;g.fillStyle='#f5fbff';g.fillText(String(testPlay.combo),w/2,h*.68);g.font=`${13*scale}px Arial`;g.fillStyle='#9ad9ff';g.fillText('COMBO',w/2,h*.68+30*scale);}if(performance.now()<testPlay.judgeUntil){g.font=`bold ${25*scale}px Arial`;g.fillStyle=testPlay.judge==='MISS'?'#ff5263':'#fff';g.fillText(testPlay.judge,w/2,h*.78);}
-            g.textAlign='left';g.font=`${13*scale}px monospace`;g.fillStyle='#dbeafe';g.fillText(`F3 AUTO: ${testPlay.auto?'ON':'OFF'}   SPEED ${testPlay.speed.toFixed(1)}`,18*scale,54*scale);
+            g.textAlign='left';g.font=`${13*scale}px monospace`;g.fillStyle='#dbeafe';g.fillText(`F3 AUTO: ${testPlay.auto?'ON':'OFF'}   SPEED ${testPlay.speed.toFixed(2)}`,18*scale,54*scale);
             g.globalAlpha=1;
         }
-        function testPlayLoop(){if(!testPlay.active)return;const beat=testCurrentBeat();updateTestJudgements(beat);drawTestPlay(beat);testPlay.frame=requestAnimationFrame(testPlayLoop);}
+        function testPlayLoop(){if(!testPlay.active)return;if(testSongSeconds()>=testPlay.endSeconds+0.2){exitTestPlay();return;}const beat=testCurrentBeat();updateTestJudgements(beat);drawTestPlay(beat);testPlay.frame=requestAnimationFrame(testPlayLoop);}
 
-        document.getElementById('test-speed-range').addEventListener('input',e=>{testPlay.speed=Math.max(.5,Math.min(10,parseFloat(e.target.value)||1.6));document.getElementById('test-speed-value').textContent=testPlay.speed.toFixed(1);});
+        document.getElementById('test-speed-range').addEventListener('input',e=>setPreviewNoteSpeed(e.target.value));
         window.addEventListener('resize',()=>{if(testPlay.active)resizeTestPlay();});
         window.addEventListener('keydown',e=>{
             if(e.code==='F11'){
@@ -4541,7 +4873,7 @@
         const EDITOR_BACKUP_KEY = "hyperlane-editor-autosave-v1";
 
         function collectEditorMetaForBackup() {
-            const ids = ["meta-title", "meta-composer", "meta-chart-designer", "meta-background", "meta-jacket", "meta-bpm", "meta-offset", "meta-preview-start", "meta-preview-end", "meta-song", "meta-link", "meta-movie", "meta-difficulty"];
+            const ids = ["meta-title", "meta-composer", "meta-chart-designer", "meta-background", "meta-jacket", "meta-bpm", "meta-offset", "meta-chart-offset", "meta-preview-start", "meta-preview-end", "meta-song", "meta-link", "meta-movie", "meta-difficulty"];
             const meta = {};
             ids.forEach(id => { const el = document.getElementById(id); if (el) meta[id] = el.value; });
             return meta;
@@ -4677,9 +5009,5 @@
             // Web: no automatic backup restore.
         };
     </script>
-<script src="mobile-editor.js?v=20261019-layers"></script></body>
+<script src="mobile-editor.js?v=20261127-offset-opacity"></script></body>
 </html>
-
-
-
-

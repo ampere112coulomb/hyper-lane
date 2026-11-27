@@ -2,6 +2,11 @@
 import {clamp} from './core.mjs';
 export const ease=(t,mode)=>mode===2||mode==='EASE_IN'?t*t*t:mode===3||mode==='EASE_OUT'?1-(1-t)**3:t;
 export function scalarAt(events,beat,initial=1){let from=initial,to=initial,start=0,duration=0,mode=1;const at=b=>from+(to-from)*ease(duration<=0?1:clamp((b-start)/duration,0,1),mode);for(const e of events){if(e.beat>beat)break;from=at(e.beat);to=e.value;start=e.beat;duration=e.duration||0;mode=e.mode||1;}return at(beat);}
+export function laneTransparencyAt(events,beat,lanes){
+  const from=Array(lanes).fill(0),to=Array(lanes).fill(0);let start=0,duration=0;
+  for(const e of events){if(e.beat>beat)break;const progress=duration<=0?1:clamp((e.beat-start)/duration,0,1);for(let i=0;i<lanes;i++){from[i]+=(to[i]-from[i])*progress;to[i]=e.targets[i];}start=e.beat;duration=e.duration;}
+  const progress=duration<=0?1:clamp((beat-start)/duration,0,1);return from.map((v,i)=>v+(to[i]-v)*progress);
+}
 export function lineAt(events,beat,lanes){let from=Array(lanes).fill(0),active=null;const at=b=>!active?from.slice():from.map((v,i)=>active.ramp?v+((active.positions[i]||0)-v)*ease(active.duration<=0?1:clamp((b-active.beat)/active.duration,0,1),active.motion):(b<active.beat+active.duration?active.positions[i]||0:0));for(const e of events){if(e.beat>beat)break;from=at(e.beat);active=e;}return at(beat);}
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>{const l=Math.sqrt(dot(a,a));return l>0&&Number.isFinite(l)?mul(a,1/l):[0,0,1];};
 const look=p=>{const [x,y,z]=[-p[0],-p[1],5-p[2]],l=Math.max(1e-9,Math.hypot(x,y,z));return [...p.slice(0,3),Math.asin(y/l)*180/Math.PI,Math.atan2(x,z)*180/Math.PI,0];};
