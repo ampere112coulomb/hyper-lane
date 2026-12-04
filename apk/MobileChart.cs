@@ -137,6 +137,13 @@ internal sealed class MobileChart
                                         if (duration is >= 0 and <= 32) difficulty.LaneFoldChanges.Add((beat, target, duration));
                                     }
                                 }
+                                else if (parts[1].Equals("LANE_POS", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string positionSpec = parts[2];
+                                    HyperLane.EasingCurve? easing = HyperLane.EasingCurve.Extract(ref positionSpec);
+                                    if (HyperLane.LanePositionMotion.TryParse(beat, positionSpec, difficulty.Lanes, easing, out var position))
+                                        difficulty.LanePositionChanges.Add(position);
+                                }
                                 else if (parts[1].Equals("JUDGE_LINE", StringComparison.OrdinalIgnoreCase) &&
                                     HyperLane.JudgementLineMotion.TryParse(beat, parts[2], out var lineChange))
                                     difficulty.JudgementLineChanges.Add(lineChange);
@@ -256,6 +263,7 @@ internal sealed class MobileChart
             var orderedCameras=diff.CameraChanges.OrderBy(c=>c.Beat).ToArray();diff.CameraChanges.Clear();diff.CameraChanges.AddRange(orderedCameras);
             diff.JudgementLineChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.LaneFoldChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
+            diff.LanePositionChanges.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             diff.Timing = new MobileTiming(diff, chart.Bpm);
             diff.Notes.Sort((a, b) => a.Beat.CompareTo(b.Beat));
             foreach (MobileNote note in diff.Notes)
@@ -430,6 +438,7 @@ internal sealed class MobileDifficulty
     public List<(double Beat, double Value)> BpmChanges { get; } = new();
     public List<(double Beat, double Value)> BsChanges { get; } = new();
     public List<(double Beat, double Target, double Duration)> LaneFoldChanges { get; } = new();
+    public List<HyperLane.LanePositionChange> LanePositionChanges { get; } = new();
     public List<MobileNsChange> NsChanges { get; } = new();
     public List<(double Beat, double Length)> SigChanges { get; } = new();
     public List<MobileVisibilityChange> LaneVisibilityChanges { get; } = new();

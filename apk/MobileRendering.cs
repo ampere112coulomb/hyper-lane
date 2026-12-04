@@ -57,6 +57,7 @@ internal sealed partial class GameSurface
         else foreach(var strip in MobileSideLights.Segments(decorationScroll,settings.NoteSpeed,decorationNs))
             WorldQuad(canvas,projection,strip.X-strip.Width,strip.X+strip.Width,strip.Near,strip.Far,0,Color.Rgb(160,225,255),strip.Alpha);
         projection.FoldEnabled = true;
+        projection.SetLanePosition(diff, beat);
         double laneWidth = 2.3 / lanes;
         double laneAlpha = Visibility(diff.LaneVisibilityChanges, beat) * (1 - settings.LaneTransparency / 100.0);
         bool chartWaiting = chart.ChartOffset > 0 && seconds < chart.ChartOffset;

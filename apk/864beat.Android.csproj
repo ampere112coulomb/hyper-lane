@@ -6,8 +6,8 @@
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
     <ApplicationId>com.ampere112coulomb.hyperlane</ApplicationId>
     <ApplicationTitle>Hyper Lane</ApplicationTitle>
-    <ApplicationDisplayVersion>0.8.3</ApplicationDisplayVersion>
-    <ApplicationVersion>24</ApplicationVersion>
+    <ApplicationDisplayVersion>0.8.4</ApplicationDisplayVersion>
+    <ApplicationVersion>25</ApplicationVersion>
     <RootNamespace>HyperLane.Android</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -25,6 +25,8 @@
     <Compile Include="..\win\game\Ebeat864\HitSparkleMotion.cs" Link="Shared\HitSparkleMotion.cs" />
     <AndroidAsset Include="..\assets\judgements\*.png" Link="judgements\%(Filename)%(Extension)" />
     <Compile Include="..\win\game\Ebeat864\JudgementLineChange.cs" Link="Shared\JudgementLineChange.cs" />
+    <Compile Include="..\win\game\Ebeat864\EasingCurve.cs" Link="Shared\EasingCurve.cs" />
+    <Compile Include="..\win\game\Ebeat864\LanePositionChange.cs" Link="Shared\LanePositionChange.cs" />
     <Compile Include="..\win\game\Ebeat864\PlayerRating.cs" Link="Shared\PlayerRating.cs" />
     <Compile Include="..\win\game\Ebeat864\ChartLevel.cs" Link="Shared\ChartLevel.cs" />
     <Compile Include="..\win\game\Ebeat864\UserProfile.cs" Link="Shared\UserProfile.cs" />

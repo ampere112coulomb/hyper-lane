@@ -33,6 +33,8 @@
     <Compile Include="..\apk\MobileSongLibrary.cs" Link="Library\MobileSongLibrary.cs" />
     <Compile Include="..\apk\TouchZones.cs" Link="Input\TouchZones.cs" />
     <Compile Include="..\win\game\Ebeat864\JudgementLineChange.cs" Link="Timing\JudgementLineChange.cs" />
+    <Compile Include="..\win\game\Ebeat864\EasingCurve.cs" Link="Timing\EasingCurve.cs" />
+    <Compile Include="..\win\game\Ebeat864\LanePositionChange.cs" Link="Timing\LanePositionChange.cs" />
     <Compile Include="..\win\game\Ebeat864\PlayerRating.cs" Link="Scores\PlayerRating.cs" />
     <Compile Include="..\win\game\Ebeat864\ChartLevel.cs" Link="Scores\ChartLevel.cs" />
     <Compile Include="..\win\game\Ebeat864\ReplayData.cs" Link="Replay\ReplayData.cs" />

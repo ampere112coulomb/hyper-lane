@@ -11,6 +11,27 @@ internal sealed class MobileProjection
     internal double FoldAmount { get; set; }
     internal int FoldLanes { get; set; }
     internal bool FoldEnabled { get; set; }
+    internal double[]? LaneShiftX { get; private set; }
+    internal double[]? LaneShiftY { get; private set; }
+    internal int ActiveShiftLane { get; set; } = -1;
+    internal bool HasLanePosition => LaneShiftX is not null;
+    internal void SetLanePosition(MobileDifficulty difficulty, double beat)
+    {
+        if (difficulty.LanePositionChanges.Count == 0) return;
+        LaneShiftX = new double[difficulty.Lanes]; LaneShiftY = new double[difficulty.Lanes];
+        HyperLane.LanePositionMotion.Evaluate(difficulty.LanePositionChanges, beat, LaneShiftX, LaneShiftY);
+    }
+    internal int LaneAtX(double x) => Math.Clamp((int)Math.Floor((x + 1.15) / (2.3 / FoldLanes)), 0, FoldLanes - 1);
+    private (double X, double Y) Transform(double x, double y)
+    {
+        if (!FoldEnabled) return (x, y);
+        int physicalLane = ActiveShiftLane >= 0 ? ActiveShiftLane : LaneAtX(x);
+        (x, y) = MobileLaneFold.Map(x, y, FoldLanes, FoldAmount);
+        int chartLane = FoldLanes - 1 - physicalLane;
+        if (LaneShiftX is not null && chartLane < LaneShiftX.Length)
+        { x += LaneShiftX[chartLane]; y += LaneShiftY![chartLane]; }
+        return (x, y);
+    }
 
     private MobileProjection(Vec3 camera, Vec3 forward, Vec3 right, Vec3 up)
     { this.camera = camera; this.forward = forward; this.right = right; this.up = up; }
@@ -62,7 +83,7 @@ internal sealed class MobileProjection
 
     public bool Project(double x, double y, double z, out float screenX, out float screenY)
     {
-        if (FoldEnabled) (x, y) = MobileLaneFold.Map(x, y, FoldLanes, FoldAmount);
+        (x, y) = Transform(x, y);
         Vec3 relative = new Vec3(x, y, z) - camera;
         double depth = Dot(relative, forward);
         if (depth <= .1 || !double.IsFinite(depth))
@@ -106,7 +127,7 @@ internal sealed class MobileProjection
 
     public void Clip(double x, double y, double z, Span<float> clip)
     {
-        if (FoldEnabled) (x, y) = MobileLaneFold.Map(x, y, FoldLanes, FoldAmount);
+        (x, y) = Transform(x, y);
         Vec3 relative = new Vec3(x, y, z) - camera;
         double depth = Dot(relative, forward);
         clip[0] = (float)(Dot(relative, right) / Math.Tan(Math.PI * 13 / 180) / (1920.0 / 1080));
@@ -253,9 +274,9 @@ internal static class MobileLaneFold
         return (mappedX - sign * height * Math.Sin(current), sign * mappedY + height * Math.Cos(current));
     }
 
-    internal static void Split(double left, double right, int lanes, double amount, Action<double, double> append)
+    internal static void Split(double left, double right, int lanes, double amount, Action<double, double> append, bool force = false)
     {
-        if (lanes < 3 || Math.Abs(amount) < 0.00001) { append(left, right); return; }
+        if (lanes < 1 || (!force && (lanes < 3 || Math.Abs(amount) < 0.00001))) { append(left, right); return; }
         double step = 2 * HalfWidth / lanes, at = left;
         while (at < right - .000001)
         {

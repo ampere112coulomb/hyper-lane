@@ -8,6 +8,8 @@ export function laneTransparencyAt(events,beat,lanes){
   const progress=duration<=0?1:clamp((beat-start)/duration,0,1);return from.map((v,i)=>v+(to[i]-v)*progress);
 }
 export function lineAt(events,beat,lanes){let from=Array(lanes).fill(0),active=null;const at=b=>!active?from.slice():from.map((v,i)=>active.ramp?v+((active.positions[i]||0)-v)*ease(active.duration<=0?1:clamp((b-active.beat)/active.duration,0,1),active.motion):(b<active.beat+active.duration?active.positions[i]||0:0));for(const e of events){if(e.beat>beat)break;from=at(e.beat);active=e;}return at(beat);}
+function positionProgress(event,beat){let t=event.duration<=0?1:clamp((beat-event.beat)/event.duration,0,1);const curve=event.curve;if(curve?.kind==='bezier'&&curve.points.length===4){const [x1,y1,x2,y2]=curve.points,bezier=(v,a,b)=>3*(1-v)**2*v*a+3*(1-v)*v*v*b+v**3;let lo=0,hi=1;for(let i=0;i<24;i++){const mid=(lo+hi)/2;if(bezier(mid,x1,x2)<t)lo=mid;else hi=mid;}return bezier((lo+hi)/2,y1,y2);}if(curve?.kind==='points'){const a=curve.points;for(let i=2;i<a.length;i+=2)if(t<=a[i]){const u=(t-a[i-2])/(a[i]-a[i-2]);return clamp(a[i-1]+(a[i+1]-a[i-1])*u,0,1);}}return ease(t,event.motion);}
+export function lanePositionAt(events,beat,lanes){let from=Array.from({length:lanes},()=>[0,0]),active=null;const at=b=>!active?from.map(pair=>pair.slice()):from.map((pair,i)=>pair.map((v,axis)=>v+(active.pairs[i][axis]-v)*positionProgress(active,b)));for(const e of events){if(e.beat>beat)break;from=at(e.beat);active=e;}return at(beat);}
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>{const l=Math.sqrt(dot(a,a));return l>0&&Number.isFinite(l)?mul(a,1/l):[0,0,1];};
 const look=p=>{const [x,y,z]=[-p[0],-p[1],5-p[2]],l=Math.max(1e-9,Math.hypot(x,y,z));return [...p.slice(0,3),Math.asin(y/l)*180/Math.PI,Math.atan2(x,z)*180/Math.PI,0];};
 export class Projection{
@@ -16,7 +18,7 @@ export class Projection{
   }
   depth(v){return dot(sub(v,this.camera),this.forward);}
   project(v){const r=sub(v,this.camera),d=dot(r,this.forward);if(d<=.1)return null;const focal=540/Math.tan(Math.PI*13/180);return [960+dot(r,this.right)*focal/d,540-dot(r,this.up)*focal/d];}
-  clip(v){const r=sub(v,this.camera),d=dot(r,this.forward),t=Math.tan(Math.PI*13/180);return [dot(r,this.right)/t/(1920/1080),dot(r,this.up)/t,(200.1/199.9)*d-40/199.9,d];}
+  clip(v){if(this.lanePosition){const lane=this.activeLane??clamp(Math.floor((v[0]+1.15)/(2.3/this.lanePosition.length)),0,this.lanePosition.length-1),shift=this.lanePosition[this.lanePosition.length-1-lane];v=[v[0]+shift[0],v[1]+shift[1],v[2]];}const r=sub(v,this.camera),d=dot(r,this.forward),t=Math.tan(Math.PI*13/180);return [dot(r,this.right)/t/(1920/1080),dot(r,this.up)/t,(200.1/199.9)*d-40/199.9,d];}
   polygon(vertices){const out=[];for(let i=0;i<vertices.length;i++){const a=vertices[i],b=vertices[(i+1)%vertices.length],da=this.depth(a),db=this.depth(b);if(da>=.10001)out.push(a);if((da>=.10001)!==(db>=.10001))out.push(add(a,mul(sub(b,a),(.10001-da)/(db-da))));}return out.map(v=>this.project(v));}
   depthFraction(f){if(f<=0)return 0;if(f>=1)return 45;const near=this.project([0,0,0]),far=this.project([0,0,45]);if(!near||!far||Math.abs(far[1]-near[1])<1)return 45*f;const target=near[1]+(far[1]-near[1])*f;let lo=0,hi=45;for(let i=0;i<18;i++){const m=(lo+hi)/2,y=this.project([0,0,m]);if(!y)break;if((y[1]-target)*(far[1]-near[1])<0)lo=m;else hi=m;}return (lo+hi)/2;}
 }

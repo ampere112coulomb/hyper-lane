@@ -70,7 +70,7 @@ export class Profile{
 export function assetURL(path,base){if(!path||path.startsWith('/')||path.includes('\\')||path.split('/').some(p=>p==='..'||p==='.')||/^[a-z]+:/i.test(path))throw Error('素材のパスが不正です');const url=new URL(path.split('/').map(encodeURIComponent).join('/'),base);if(url.origin!==new URL(base).origin||!url.pathname.startsWith(new URL(base).pathname))throw Error('素材の場所が不正です');return url.href;}
 export function parseChart(text){
   const c=parseBaseChart(text),sig=text.match(/^TIMESIG:\s*(\d+)\/(\d+)/m),preview=text.match(/^PREVIEW:\s*([\d.]+)\s*-\s*([\d.]+)/m);c.measure=sig&&Number(sig[2])>0?Number(sig[1])*4/Number(sig[2]):4;c.signature=sig?sig[1]+'/'+sig[2]:'4/4';c.preview=preview?[Number(preview[1]),Number(preview[2])]:[0,16];
-  for(const d of c.difficulties){d.layers={};d.camera=[];d.lines=[];d.laneVisibility=[];d.laneTransparency=[];d.uiVisibility=[];d.ns=[];d.sig=[];d.fever=[];d.unsupported=[];
+  for(const d of c.difficulties){d.layers={};d.camera=[];d.lines=[];d.lanePosition=[];d.laneVisibility=[];d.laneTransparency=[];d.uiVisibility=[];d.ns=[];d.sig=[];d.fever=[];d.unsupported=[];
     const layerTiming=n=>n===1?d:(d.layers[n]??={bpm:[],bs:[],ns:[],sig:[]});
     for(const e of d.events){const p=e.spec,k=e.kind,values=p.map(Number),target=layerTiming(e.layer),raw=p.join(',');
       if(e.layer!==1&&k==='BPM'){if(values[0]>0)target.bpm.push({beat:e.beat,value:values[0]});continue;}
@@ -89,6 +89,13 @@ export function parseChart(text){
         continue;
       }
       if(k==='JUDGE_LINE'){const positions=p[0].split(';').map(Number);if(positions.every(v=>Number.isFinite(v)&&v>=0&&v<=100)&&values[1]>=0&&['RAMP','INSTANT','EASE_IN','EASE_OUT'].includes(p[2]))d.lines.push({beat:e.beat,positions,duration:values[1],ramp:p[2]!=='INSTANT',motion:p[2]});else d.unsupported.push('不正な判定線');continue;}
+      if(k==='LANE_POS'){
+        const [plain,curveSpec]=raw.split('|'),pairs=plain.split(',')[0].split(';').map(pair=>pair.split(':').map(Number));
+        const duration=Number(plain.split(',')[1]),motion=plain.split(',')[2];
+        const valid=pairs.length===d.lanes&&pairs.every(pair=>pair.length===2&&pair.every(v=>Number.isFinite(v)&&Math.abs(v)<=10))&&Number.isFinite(duration)&&duration>=0&&duration<=32&&['RAMP','EASE_IN','EASE_OUT'].includes(motion);
+        let curve=null;if(curveSpec){const parts=curveSpec.split(':');if(parts[0]==='E'&&parts.length===5)curve={kind:'bezier',points:parts.slice(1).map(Number)};else if(parts[0]==='P'&&parts.length>=5&&parts.length%2===1)curve={kind:'points',points:parts.slice(1).map(Number)};if(!curve||curve.points.some(v=>!Number.isFinite(v)))curve=null;}
+        if(valid)d.lanePosition.push({beat:e.beat,pairs,duration,motion,curve});else d.unsupported.push('不正なレーン座標');continue;
+      }
       if(k==='CAMERA'||k==='CAMERA_ADV'){const m=raw.match(k==='CAMERA'?/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/:/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*,\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/);if(m){const advanced=k==='CAMERA_ADV',a=m.slice(1).map(Number),pose=advanced?a.slice(0,6):[clamp(a[0],-4,4),clamp(a[1],.5,8),clamp(a[2],-20,-1),0,0,0];if(advanced){pose[0]=clamp(pose[0],-20,20);pose[1]=clamp(pose[1],-20,20);pose[2]=clamp(pose[2],-50,20);}d.camera.push({beat:e.beat,pose,mode:a[advanced?6:3],duration:clamp(Number.isFinite(a[advanced?7:4])?a[advanced?7:4]:1,0,32),advanced});}else d.unsupported.push('不正なカメラ');continue;}
       d.unsupported.push(k);
     }

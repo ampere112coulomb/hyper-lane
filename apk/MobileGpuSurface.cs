@@ -29,9 +29,11 @@ internal sealed class MobileGpuFrame
         Color nearColor, Color farColor, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1, bool sprite = false)
     {
         if (right <= left || far <= near) return;
-        MobileLaneFold.Split(left, right, projection.FoldLanes, projection.FoldEnabled ? projection.FoldAmount : 0, Emit);
+        MobileLaneFold.Split(left, right, projection.FoldLanes, projection.FoldEnabled ? projection.FoldAmount : 0, Emit, projection.FoldEnabled && projection.HasLanePosition);
+        projection.ActiveShiftLane = -1;
         void Emit(double segmentLeft, double segmentRight)
         {
+        projection.ActiveShiftLane = projection.LaneAtX((segmentLeft + segmentRight) * .5);
         float[] vertices = new float[40];
         float leftU = u0 + (u1 - u0) * (float)((segmentLeft - left) / (right - left));
         float rightU = u0 + (u1 - u0) * (float)((segmentRight - left) / (right - left));

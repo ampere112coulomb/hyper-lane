@@ -69,7 +69,7 @@ body:has(#test-play-overlay.active) #mobile-lane-controls{display:none}
 #main-container{padding-left:9.166667vw;padding-right:17.291667vw}
 #mobile-left-rail{left:.833333vw;width:7.5vw}
 #mobile-note-dock{right:.833333vw;width:14.791667vw}
-#sidebar{left:9.166667vw}
+#sidebar{left:9.166667vw;flex:none!important;min-width:0!important;width:min(320px,55vw)!important}
 #mobile-snap-toggle,#grid-snap-sidebar{right:18.125vw}
 #editor-container{overflow-x:hidden}
 #canvas-wrapper{min-width:0}

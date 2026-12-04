@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261127-offset-opacity"></script><script src="touch-guards.js"></script>
+<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261204-lane-position"></script><script src="touch-guards.js"></script>
     <meta charset="UTF-8">
-    <title>Hyper Lane Web Editor</title>
+    <title>Hyper Lane Editor</title>
     <style>
         :root {
             --bg-color: #0d1117;
@@ -100,9 +100,9 @@
 
         /* 中央エディタエリア */
         #editor-container {
-            flex: 1;
+            flex: 0 0 auto;
             background: #070a0e; position: relative;
-            display: flex; justify-content: center; align-items: center;
+            display: flex; align-items: center;
             height: 100%; overflow: hidden; outline: none;
         }
         /* エディタとミニマップを並べるラッパー */
@@ -110,6 +110,7 @@
             display: flex;
             height: 100%;
             position: relative;
+            gap: 5px;
         }
         #editor-canvas { display: block; background: #090d16; cursor: crosshair;
         }
@@ -136,6 +137,18 @@
             background: var(--panel-bg); border-left: 1px solid #30363d;
             display: flex; flex-direction: column; overflow-y: auto;
         }
+        #note-placement-panel {
+            width: 320px; flex: 0 0 320px; min-width: 320px;
+            background: var(--panel-bg); border-right: 1px solid #30363d;
+            box-sizing: border-box; overflow-y: auto;
+            padding: 18px 16px;
+        }
+        #note-placement-panel .sidebar-section { border: 0; }
+        #note-placement-panel .sidebar-section > summary { cursor: default; }
+        #note-placement-panel .sidebar-section > summary::after { content: none; }
+        #note-placement-panel .sidebar-section-content { padding-top: 13px; }
+        #main-container { overflow-x: auto; }
+        #sidebar, #right-panel { flex-shrink: 0; }
         .panel-section { padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 15px;
         }
 
@@ -171,6 +184,18 @@
             padding: 20px; border-radius: 10px;
             box-shadow: 0 0 20px rgba(0,0,0,0.8);
             display: none; flex-direction: column; gap: 12px; z-index: 100; width: 240px;
+        }
+        #gimmick-dialog { width:min(320px,calc(100vw - 32px)); box-sizing:border-box; }
+        #gimmick-dialog.has-easing { width:min(780px,calc(100vw - 32px)); }
+        #gimmick-content { display:grid; grid-template-columns:minmax(0,1fr); min-height:0; }
+        #gimmick-dialog.has-easing #gimmick-content { grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:16px; }
+        #gimmick-settings { display:flex; flex-direction:column; gap:12px; min-width:0; overflow-y:auto; max-height:64vh; padding-right:5px; }
+        #easing-value-group { min-width:0; overflow-y:auto; max-height:64vh; border-left:1px solid var(--line); padding-left:16px; }
+        #easing-point-value { overflow-wrap:anywhere; max-height:54px; overflow-y:auto; }
+        @media (max-width:690px) {
+            #gimmick-dialog.has-easing #gimmick-content { grid-template-columns:minmax(0,1fr); }
+            #gimmick-settings,#easing-value-group { max-height:none; overflow:visible; }
+            #easing-value-group { border-left:0; border-top:1px solid var(--line); padding-left:0; padding-top:12px; }
         }
         .gimmick-type-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding-bottom: 8px; }
         .gimmick-type-buttons button { min-width: 0; padding: 7px 3px; font-size: 11px; }
@@ -220,6 +245,10 @@
             background:linear-gradient(155deg,rgba(26,23,49,.97),rgba(8,13,31,.99) 58%);
             border-color:var(--line); scrollbar-color:#64567e #0b1022;
         }
+        #note-placement-panel {
+            background:linear-gradient(155deg,rgba(26,23,49,.97),rgba(8,13,31,.99) 58%);
+            border-color:var(--line); scrollbar-color:#64567e #0b1022;
+        }
         #sidebar { padding:18px 16px; gap:14px; flex-shrink:0; }
         #sidebar::before {
             content:'HYPER LANE\A CHART EDITOR'; white-space:pre; display:block;
@@ -259,14 +288,25 @@
         button.active { background-color:#46316d; border-color:#c0a8eb; box-shadow:inset 2px 0 #d2bcff; color:#fff; }
         button:disabled { opacity:.4; cursor:default; box-shadow:none; }
         .note-type-btn { gap:6px; }
-        .note-type-btn button { min-height:35px; text-align:center; padding-left:8px; padding-right:8px; border-left-width:3px; border-right-width:3px; font-size:12px; }
-        .note-type-btn button.active { box-shadow:none; }
-        #btn-normal,#btn-large { border-left-color:#e7f0ff; border-right-color:#e7f0ff; }
-        #btn-hold,#btn-largeHold { border-left-color:#70adff; border-right-color:#70adff; }
-        #btn-long,#btn-largeLong { border-left-color:#bf9bf1; border-right-color:#bf9bf1; }
-        #btn-damage,#btn-largeDamage { border-left-color:#ed718e; border-right-color:#ed718e; }
-        #btn-guide,#btn-largeGuide { background-color:#163037 !important; border-left-color:#84d7bf; border-right-color:#84d7bf; }
-        #btn-guide.active,#btn-largeGuide.active { background-color:#2c5558 !important; }
+        .note-type-btn button {
+            min-height:35px; text-align:center; padding-left:8px; padding-right:8px;
+            border-left-width:3px; border-right-width:3px; font-size:12px;
+            background-color:var(--box-bg);
+            border-left-color:var(--note-color); border-right-color:var(--note-color);
+            color:#fff;
+        }
+        .note-type-btn button:hover { background-color:#2c2543; }
+        .note-type-btn button.active {
+            background-color:#46316d;
+            border-top-color:#c0a8eb; border-bottom-color:#c0a8eb;
+            box-shadow:none;
+        }
+        #btn-normal { --note-color:#e7f0ff; border-right-color:#58a6ff; }
+        #btn-hold,#btn-largeHold { --note-color:#d4a727; }
+        #btn-long,#btn-largeLong { --note-color:#bc8cff; }
+        #btn-damage,#btn-largeDamage { --note-color:#f85149; }
+        #btn-large { --note-color:#6fa88b; }
+        #btn-guide,#btn-largeGuide { --note-color:var(--guide-note-color,#10b981); }
         .snap-btn { border-radius:0; }
         .snap-btn.active { background:#453064; border-color:#c6a3f3; }
         .volume-mixer { background:rgba(8,12,29,.7); border-color:var(--line); border-radius:2px; padding:12px; }
@@ -281,7 +321,16 @@
             background-image:radial-gradient(ellipse at 50% 0,rgba(71,40,125,.16),transparent 70%);
             box-shadow:inset 0 0 70px rgba(0,0,0,.32);
         }
-        #canvas-wrapper { border-left:1px solid rgba(148,131,190,.15); border-right:1px solid rgba(148,131,190,.15); }
+        #canvas-wrapper { border:0; }
+        #sidebar, #note-placement-panel {
+            flex: 1 1 320px;
+            width: auto;
+            min-width: 320px;
+        }
+        @media (max-width: 1600px) {
+            #sidebar, #note-placement-panel { flex-basis: 280px; min-width: 280px; }
+            #right-panel { width: 300px; }
+        }
         #editor-canvas { background:#080c1b; }
         #minimap-canvas { background:#0b1023; border-color:var(--line); }
         #game-preview-zone { width:280px; max-width:100%; box-sizing:border-box; border:1px solid #64517f; border-radius:0; box-shadow:0 8px 30px rgba(0,0,0,.23); }
@@ -300,7 +349,7 @@
         #dialog-overlay { background:rgba(3,5,15,.78); }
         @media (prefers-reduced-motion:reduce) { button,.sidebar-section > summary { transition:none; } }
     </style>
-<link rel="stylesheet" href="mobile-editor.css?v=20261026-parity"></head>
+<link rel="stylesheet" href="mobile-editor.css?v=20261204-lane-position"></head>
 <body>
 
     <div id="main-container">
@@ -423,8 +472,38 @@
             </div>
             </div></details>
 
-            <details class="sidebar-section">
-            <summary>ノーツ配置</summary>
+            <div class="volume-mixer">
+                <div class="volume-row">
+                    <label>BGM音量</label>
+                    <input type="range" id="volume-bgm" min="0" max="1" step="0.01" value="0.50" oninput="updateVolume()">
+                    <span id="volume-bgm-val" class="volume-val">50%</span>
+                </div>
+                <div class="volume-row">
+                    <label>SE音量</label>
+                    <input type="range" id="volume-se" min="0" max="1" step="0.01" value="0.70" oninput="updateVolume()">
+                    <span id="volume-se-val" class="volume-val">70%</span>
+                </div>
+            </div>
+            <details class="sidebar-section" id="badge-settings">
+                <summary>称号</summary>
+                <div class="sidebar-section-content">
+                    <label><input type="checkbox" id="badge-enabled" onchange="toggleBadge(this.checked)" style="width:auto"> 設定する</label>
+                    <div id="badge-fields" hidden>
+                        <div style="display:flex;gap:4px"><select id="badge-list" onchange="selectBadge(Number(this.value))"></select><button type="button" onclick="addBadge()">＋</button><button type="button" onclick="removeBadge()">削除</button></div>
+                        <label>画像ファイル名</label>
+                        <input type="text" id="badge-image" placeholder="badge.png" onchange="updateBadgeImage(this.value)">
+                        <label>獲得条件（すべて満たす）</label>
+                        <div id="badge-conditions"></div>
+                        <button type="button" onclick="addBadgeCondition()">条件を追加</button>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" onclick="setBadgePreset('c')">C以上</button><button type="button" onclick="setBadgePreset('score')">90万点以上</button><button type="button" onclick="setBadgePreset('fc')">フルコンボ</button></div>
+                    </div>
+                </div>
+            </details>
+            <input type="file" id="import-file" accept=".2d,.sd,.txt" style="display:none;" onchange="importChart(this)">
+        </div>
+
+        <div id="note-placement-panel">
+            <div class="sidebar-section">
             <div class="sidebar-section-content">
             <div class="control-group">
                 <label>レイヤー</label>
@@ -493,35 +572,7 @@
                     <option value="rise">Fade from 0% to value</option>
                 </select>
             </div>
-            </div></details>
-            <div class="volume-mixer">
-                <div class="volume-row">
-                    <label>BGM音量</label>
-                    <input type="range" id="volume-bgm" min="0" max="1" step="0.01" value="0.50" oninput="updateVolume()">
-                    <span id="volume-bgm-val" class="volume-val">50%</span>
-                </div>
-                <div class="volume-row">
-                    <label>SE音量</label>
-                    <input type="range" id="volume-se" min="0" max="1" step="0.01" value="0.70" oninput="updateVolume()">
-                    <span id="volume-se-val" class="volume-val">70%</span>
-                </div>
-            </div>
-            <details class="sidebar-section" id="badge-settings">
-                <summary>称号</summary>
-                <div class="sidebar-section-content">
-                    <label><input type="checkbox" id="badge-enabled" onchange="toggleBadge(this.checked)" style="width:auto"> 設定する</label>
-                    <div id="badge-fields" hidden>
-                        <div style="display:flex;gap:4px"><select id="badge-list" onchange="selectBadge(Number(this.value))"></select><button type="button" onclick="addBadge()">＋</button><button type="button" onclick="removeBadge()">削除</button></div>
-                        <label>画像ファイル名</label>
-                        <input type="text" id="badge-image" placeholder="badge.png" onchange="updateBadgeImage(this.value)">
-                        <label>獲得条件（すべて満たす）</label>
-                        <div id="badge-conditions"></div>
-                        <button type="button" onclick="addBadgeCondition()">条件を追加</button>
-                        <div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" onclick="setBadgePreset('c')">C以上</button><button type="button" onclick="setBadgePreset('score')">90万点以上</button><button type="button" onclick="setBadgePreset('fc')">フルコンボ</button></div>
-                    </div>
-                </div>
-            </details>
-            <input type="file" id="import-file" accept=".2d,.sd,.txt" style="display:none;" onchange="importChart(this)">
+            </div></div>
         </div>
 
         <div id="editor-container">
@@ -686,6 +737,7 @@
                 <option value="NS">NS変化 (ノーツ速度倍率)</option>
                 <option value="FILTER">FILTER (画面エフェクト)</option>
                 <option value="JUDGE_LINE">判定線の位置</option>
+                <option value="LANE_POS">レーン座標（X・Y）</option>
                 <option value="CAMERA">CAMERA (EXEのカメラ位置)</option>
                 <option value="CAMERA_ADV">CAMERA_ADV (位置＋角度)</option>
                 <option value="SIG">Time Signature (4/4, 6/8)</option>
@@ -694,6 +746,7 @@
                 <option value="STAGE_VIS">星座表示</option>
                 <option value="LANE_FOLD">レーン折り曲げ</option>
         </select>
+        <div id="gimmick-content"><div id="gimmick-settings">
         <div class="control-group" id="camera-variant-group" style="display:none;">
             <label>カメラの種類</label>
             <div class="gimmick-type-buttons" style="padding-bottom:0;">
@@ -708,13 +761,14 @@
         </div>
         <div class="control-group" id="filter-value-group" style="display:none;gap:7px;">
             <label>フィルターの種類</label>
-            <select id="filter-kind" onchange="updateFilterKind()">
+            <select id="filter-kind" onchange="updateFilterModeHint()">
                 <option value="GLITCH">グリッジ（画面の横ずれ・色ずれ）</option>
                 <option value="MONO">モノクロ</option>
                 <option value="INVERT">色反転</option>
                 <option value="BLOOM">発光（明るい部分をにじませる）</option>
                 <option value="SCANLINE">走査線</option>
                 <option value="MOSAIC">モザイク</option><option value="BRIGHTNESS">明るさ</option>
+                <option value="AFTERIMAGE">残像</option>
             </select>
             <label>適用先</label><select id="filter-target"><option value="ALL">画面全体</option><option value="BACKGROUND">背景のみ</option></select><label id="filter-strength-label">強度（0～100）</label>
             <input type="number" id="filter-strength" min="0" max="100" step="any" value="50">
@@ -739,6 +793,15 @@
             <label id="judgement-line-duration-label">継続拍数</label>
             <input type="number" id="judgement-line-duration" min="0" step="any" value="4">
             <div id="judgement-line-duration-hint" style="font-size:11px;color:var(--text-muted);"></div>
+        </div>
+        <div class="control-group" id="lane-position-value-group" style="display:none;gap:7px;">
+            <label>各レーンの移動先（X・Y）</label>
+            <div id="lane-position-inputs" style="display:grid;gap:6px;"></div>
+            <div style="font-size:11px;color:var(--text-muted);">0, 0 が元の位置です。Xは左右、Yは高さ。設定後は次のイベントまで維持します。</div>
+            <label>変化の動き</label>
+            <select id="lane-position-mode"><option value="RAMP">一定速度</option><option value="EASE_IN">ゆっくり開始</option><option value="EASE_OUT">ゆっくり停止</option></select>
+            <label>移動にかける拍数</label>
+            <input type="number" id="lane-position-duration" min="0" max="32" step="any" value="1">
         </div>
         <div class="control-group" id="ns-value-group" style="display:none;gap:7px;">
             <label>ノーツ速度倍率（現在の設定 × 倍率）</label>
@@ -813,6 +876,16 @@
                 <label>2段階目にかける拍数<input type="number" id="camera2-duration" min="0" max="32" step="0.25" value="1"></label>
             </div>
             <div style="font-size:11px; color:var(--text-muted); line-height:1.45;">0拍なら瞬時に切り替わります。初期位置は X=0 / Y=2.5 / Z=-6 です。</div>
+        </div>
+        </div>
+        <div class="control-group" id="easing-value-group" style="display:none;gap:7px;">
+            <label>イージング（変化の速さ）</label>
+            <select id="easing-preset" onchange="selectEasingPreset()"></select>
+            <canvas id="easing-preview" width="320" height="180" style="width:100%;max-width:320px;height:180px;background:#101729;border:1px solid var(--line);cursor:crosshair;touch-action:none;"></canvas>
+            <div id="easing-point-value" style="font-size:11px;color:var(--text-muted);">開始 (0, 0) → 終了 (1, 1)</div>
+            <div style="display:flex;gap:5px;"><input id="easing-name" placeholder="保存する名前" style="min-width:0;flex:1"><button type="button" onclick="saveEasingPreset()">一覧に保存</button><button type="button" onclick="deleteEasingPreset()">一覧から削除</button></div>
+            <div style="font-size:11px;color:var(--text-muted);">空白をクリックで点を追加、ドラッグで移動、点をクリックで削除。両端は固定です。</div>
+        </div>
         </div>
         <div style="display:flex; gap:5px; margin-top:5px;">
             <button id="gimmick-dialog-save" onclick="saveGimmickDialog()" style="flex:1; background:#238636;">保存</button>
@@ -1033,41 +1106,43 @@
             return {target:Number.isFinite(target)?Math.max(-100,Math.min(100,target)):0,duration:Number.isFinite(duration)?Math.max(0,Math.min(32,duration)):0};
         }
         function laneFoldAtBeat(beat,events=layerData(currentDifficulty,1).changeEvents) {
-            let from=0,target=0,start=0,duration=0;
+            let from=0,target=0,start=0,duration=0,easing=null;
             for(const event of events.filter(e=>e.type==='LANE_FOLD').sort((a,b)=>a.beat-b.beat)){
                 if(event.beat>beat)break;
-                from+= (target-from)*(duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration)));
-                const spec=parseLaneFoldSpec(event.val);target=spec.target;start=event.beat;duration=spec.duration;
+                from+= (target-from)*easingAt(easing,duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration)));
+                const spec=parseLaneFoldSpec(event.val);target=spec.target;start=event.beat;duration=spec.duration;easing=event.easing;
             }
-            return from+(target-from)*(duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
+            return from+(target-from)*easingAt(easing,duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
         }
         function laneFoldCenterY(amount,lanes=TOTAL_LANES) {
             if(Math.abs(amount)<.00001)return 0;
             const step=2.3/lanes;
             return Array.from({length:lanes},(_,i)=>mapLaneFold({x:-1.15+(i+.5)*step,y:0,z:0},amount,lanes).y).reduce((a,b)=>a+b,0)/lanes;
         }
-        function mapLaneFold(point,amount,lanes=TOTAL_LANES,liftScale=1) {
-            if(Math.abs(amount)<.00001)return point;
+        function mapLaneFold(point,amount,lanes=TOTAL_LANES,liftScale=1,offsets=null,laneOverride=null) {
+            const lane=Math.max(0,Math.min(lanes-1,offsets&&laneOverride!==null?laneOverride:Math.floor((point.x+1.15)/(2.3/lanes))));
+            const shift=offsets?.[lanes-1-lane]||[0,0];
+            if(Math.abs(amount)<.00001)return {...point,x:point.x+shift[0],y:point.y+shift[1]};
             const step=2.3/lanes,turn=2*Math.PI/lanes*Math.min(1,Math.abs(amount)/100);
             let totalX=0,totalY=0;
             for(let i=0;i<lanes;i++){const a=(i-(lanes-1)/2)*turn;totalX+=step*Math.cos(a);totalY+=step*Math.sin(a);}
-            const lane=Math.max(0,Math.min(lanes-1,Math.floor((point.x+1.15)/step)));
             let x=-totalX/2,y=-totalY/2;
             for(let i=0;i<lane;i++){const a=(i-(lanes-1)/2)*turn;x+=step*Math.cos(a);y+=step*Math.sin(a);}
             const a=(lane-(lanes-1)/2)*turn,along=point.x-(-1.15+lane*step);
             const height=.004+(point.y-.004)*liftScale,sign=Math.sign(amount);
-            return {...point,x:x+along*Math.cos(a)-sign*height*Math.sin(a),y:sign*(y+along*Math.sin(a))+height*Math.cos(a)};
+            return {...point,x:x+along*Math.cos(a)-sign*height*Math.sin(a)+shift[0],y:sign*(y+along*Math.sin(a))+height*Math.cos(a)+shift[1]};
         }
-        function drawFoldedQuad(points,amount,paint,liftScale=1) {
-            if(Math.abs(amount)<.00001){paint(points);return;}
+        function drawFoldedQuad(points,amount,paint,liftScale=1,offsets=null) {
+            if(Math.abs(amount)<.00001&&!offsets){paint(points);return;}
             const [a,b,c,d]=points,lerp=(v,w,t)=>({x:v.x+(w.x-v.x)*t,y:v.y+(w.y-v.y)*t,z:v.z+(w.z-v.z)*t});
-            if(points.length!==4||b.x<=a.x+.000001){paint(points.map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale)));return;}
+            if(points.length!==4||b.x<=a.x+.000001){const lane=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((a.x+b.x+c.x+d.x)/4+1.15)/(2.3/TOTAL_LANES))));paint(points.map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale,offsets,offsets?lane:null)));return;}
             const step=2.3/TOTAL_LANES,left=a.x,right=b.x;
             for(let at=left;at<right-.000001;){
                 const seam=Math.floor((at+1.15+.000001)/step)+1;
                 let next=Math.min(right,-1.15+seam*step);if(next<=at+.000001)next=right;
                 const t0=(at-left)/(right-left),t1=(next-left)/(right-left);
-                paint([lerp(a,b,t0),lerp(a,b,t1),lerp(d,c,t1),lerp(d,c,t0)].map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale)));
+                const lane=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((at+next)/2+1.15)/step)));
+                paint([lerp(a,b,t0),lerp(a,b,t1),lerp(d,c,t1),lerp(d,c,t0)].map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale,offsets,offsets?lane:null)));
                 at=next;
             }
         }
@@ -1085,12 +1160,12 @@
             const advance=at=>{
                 if(!active)return;
                 const t=active.spec.duration>0?Math.max(0,Math.min(1,(at-active.beat)/active.spec.duration)):1;
-                const progress=active.spec.mode==='EASE_OUT'?1-Math.pow(1-t,3):active.spec.mode==='EASE_IN'?t*t*t:t;
+                const progress=active.easing?easingAt(active.easing,t):active.spec.mode==='EASE_OUT'?1-Math.pow(1-t,3):active.spec.mode==='EASE_IN'?t*t*t:t;
                 positions=positions.map((_,lane)=>active.spec.mode!=='INSTANT'
                     ?from[lane]+((active.spec.positions[lane]||0)-from[lane])*progress
                     :at<active.beat+active.spec.duration?(active.spec.positions[lane]||0):0);
             };
-            for(const event of events){if(event.beat>beat)break;advance(event.beat);from=positions.slice();active={beat:event.beat,spec:event.spec||parseJudgementLineSpec(event.val)};}
+            for(const event of events){if(event.beat>beat)break;advance(event.beat);from=positions.slice();active={beat:event.beat,spec:event.spec||parseJudgementLineSpec(event.val),easing:event.easing};}
             advance(beat);return positions;
         }
         function judgementLineVisualEndBeat(event) {
@@ -1123,6 +1198,57 @@
             }
             return values.join(';')+','+duration+','+document.getElementById('judgement-line-mode').value;
         }
+        function parseLanePositionSpec(rawValue,lanes=TOTAL_LANES){
+            const [raw='',beats='0',motion='RAMP']=String(rawValue??'').split(',');
+            const pairs=raw.split(';').map(pair=>pair.split(':').map(Number));
+            const positions=Array.from({length:lanes},(_,i)=>{
+                const pair=pairs[i]||[0,0];
+                return pair.length===2&&pair.every(v=>Number.isFinite(v)&&Math.abs(v)<=10)?pair:[0,0];
+            });
+            const duration=Number(beats),mode=String(motion).trim().toUpperCase();
+            return {positions,duration:Number.isFinite(duration)?Math.max(0,Math.min(32,duration)):0,mode:['RAMP','EASE_IN','EASE_OUT'].includes(mode)?mode:'RAMP'};
+        }
+        function lanePositionAtBeat(beat,events,lanes=TOTAL_LANES){
+            let positions=Array.from({length:lanes},()=>[0,0]),from=positions.map(pair=>pair.slice()),active=null;
+            const advance=at=>{
+                if(!active)return;
+                const t=active.spec.duration>0?Math.max(0,Math.min(1,(at-active.beat)/active.spec.duration)):1;
+                const progress=active.easing?easingAt(active.easing,t):active.spec.mode==='EASE_IN'?t*t*t:active.spec.mode==='EASE_OUT'?1-(1-t)**3:t;
+                positions=from.map((pair,lane)=>pair.map((value,axis)=>value+(active.spec.positions[lane][axis]-value)*progress));
+            };
+            for(const event of events){if(event.beat>beat)break;advance(event.beat);from=positions.map(pair=>pair.slice());active={beat:event.beat,spec:event.spec||parseLanePositionSpec(event.val,lanes),easing:event.easing}}
+            advance(beat);return positions;
+        }
+        function setLanePositionDialog(rawValue){
+            const spec=parseLanePositionSpec(rawValue),container=document.getElementById('lane-position-inputs');
+            container.replaceChildren();
+            spec.positions.forEach((pair,index)=>{
+                const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:68px 1fr 1fr;gap:6px;align-items:center';
+                const name=document.createElement('span');name.textContent=`レーン ${index+1}`;row.append(name);
+                for(const axis of ['x','y']){
+                    const input=document.createElement('input');input.type='number';input.min='-10';input.max='10';input.step='any';input.id=`lane-position-${axis}-${index+1}`;input.value=pair[axis==='x'?0:1];input.title=axis.toUpperCase();input.placeholder=axis.toUpperCase();row.append(input);
+                }
+                container.append(row);
+            });
+            document.getElementById('lane-position-duration').value=spec.duration;
+            document.getElementById('lane-position-mode').value=spec.mode;
+        }
+        function lanePositionDialogValue(){
+            const pairs=Array.from({length:TOTAL_LANES},(_,i)=>['x','y'].map(axis=>Number(document.getElementById(`lane-position-${axis}-${i+1}`).value)));
+            const duration=Number(document.getElementById('lane-position-duration').value);
+            if(pairs.some(pair=>pair.some(v=>!Number.isFinite(v)||Math.abs(v)>10))||!Number.isFinite(duration)||duration<0||duration>32){alert('X・Yは -10～10、拍数は 0～32 で入力してください。');return null}
+            return pairs.map(pair=>pair.join(':')).join(';')+','+duration+','+document.getElementById('lane-position-mode').value;
+        }
+        function openLanePositionDialog(beat,event=null){
+            if(currentLayer!==1){alert('レーン座標はレイヤー1で設定してください。');return}
+            cameraLaneDialog=false;editingCameraEvent=event;activeDialogBeat=event?event.beat:beat;
+            document.getElementById('dialog-beat-disp').textContent=activeDialogBeat.toFixed(2);
+            document.getElementById('gimmick-dialog-title').textContent=event?'レーン座標の変更':'レーン座標の追加';
+            document.getElementById('dialog-type').value='LANE_POS';
+            setLanePositionDialog(event?.val||Array.from({length:TOTAL_LANES},()=> '0:0').join(';')+',1,RAMP');
+            updateGimmickDialogFields();setDialogEasing(event);
+            document.getElementById('dialog-overlay').style.display='block';document.getElementById('gimmick-dialog').style.display='flex';
+        }
         function openJudgementLineDialog(beat,event=null) {
             if(currentLayer!==1){alert('判定線の位置はレイヤー1で設定してください。');return;}
             cameraLaneDialog=false;editingCameraEvent=event;activeDialogBeat=event?event.beat:beat;
@@ -1131,11 +1257,34 @@
             document.getElementById('dialog-type').value='JUDGE_LINE';
             setJudgementLineDialog(event?event.val:Array(TOTAL_LANES).fill(0).join(';')+',4,RAMP');
             updateGimmickDialogFields();
+            setDialogEasing(event);
             document.getElementById('dialog-overlay').style.display='block';
             document.getElementById('gimmick-dialog').style.display='flex';
         }
 
+        const EASING_TYPES = new Set(['CAMERA','CAMERA_ADV','NS','JUDGE_LINE','LANE_POS','FILTER','LANE_FOLD','LANE_VIS','UI_VIS','STAGE_VIS']);
+        const DEFAULT_EASINGS = {linear:[[0,0],[1,1]],easeIn:[[0,0],[0.25,0.02],[0.5,0.125],[0.75,0.42],[1,1]],easeOut:[[0,0],[0.25,0.58],[0.5,0.875],[0.75,0.98],[1,1]],easeInOut:[[0,0],[0.25,0.08],[0.5,0.5],[0.75,0.92],[1,1]]};
+        const EASING_STORAGE_KEY = 'hyperlaneEasingPresets';
+        let easingPoints=[[0,0],[1,1]],easingDrag=null;
+        function readEasingPresets(){try{const value=JSON.parse(localStorage.getItem(EASING_STORAGE_KEY)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}}
+        function validEasing(values){return Array.isArray(values)&&values.length>=2&&values.length<=32&&values.every((p,i)=>Array.isArray(p)&&p.length===2&&p.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&(i===0||p[0]>values[i-1][0]))&&values[0][0]===0&&values[0][1]===0&&values.at(-1)[0]===1&&values.at(-1)[1]===1}
+        function currentEasing(){return validEasing(easingPoints)?easingPoints.map(p=>p.slice()):null}
+        function setEasing(values){easingPoints=validEasing(values)?values.map(p=>p.slice()):DEFAULT_EASINGS.linear.map(p=>p.slice());drawEasingPreview()}
+        function refreshEasingPresets(){const select=document.getElementById('easing-preset');select.replaceChildren();for(const [key,label] of [['custom','カスタム'],['linear','直線'],['easeIn','ゆっくり開始'],['easeOut','ゆっくり停止'],['easeInOut','両端をゆっくり']])select.add(new Option(label,key));for(const name of Object.keys(readEasingPresets()).sort())select.add(new Option('保存済み: '+name,'saved:'+name));select.value='custom'}
+        function selectEasingPreset(){const value=document.getElementById('easing-preset').value;if(value==='custom')return;const name=value.slice(6);setEasing(value.startsWith('saved:')?readEasingPresets()[name]:DEFAULT_EASINGS[value]);document.getElementById('easing-name').value=value.startsWith('saved:')?name:''}
+        function saveEasingPreset(){const name=document.getElementById('easing-name').value.trim();const curve=currentEasing();if(!name||name.length>40||!curve){alert('名前と有効な曲線値を入力してください。');return}const presets=readEasingPresets();presets[name]=curve;localStorage.setItem(EASING_STORAGE_KEY,JSON.stringify(presets));refreshEasingPresets();document.getElementById('easing-preset').value='saved:'+name}
+        function deleteEasingPreset(){const value=document.getElementById('easing-preset').value;if(!value.startsWith('saved:'))return;const presets=readEasingPresets();delete presets[value.slice(6)];localStorage.setItem(EASING_STORAGE_KEY,JSON.stringify(presets));refreshEasingPresets()}
+        function drawEasingPreview(){const canvas=document.getElementById('easing-preview'),ctx=canvas.getContext('2d'),pts=currentEasing()||DEFAULT_EASINGS.linear;ctx.clearRect(0,0,320,180);ctx.strokeStyle='#34465f';ctx.lineWidth=1;ctx.beginPath();for(let i=0;i<=4;i++){const x=20+280*i/4,y=160-140*i/4;ctx.moveTo(x,20);ctx.lineTo(x,160);ctx.moveTo(20,y);ctx.lineTo(300,y)}ctx.stroke();ctx.strokeStyle='#65d5ef';ctx.lineWidth=2.5;ctx.beginPath();for(let i=0;i<=140;i++){const t=i/140,x=20+280*t,y=160-140*easingAt(pts,t);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();pts.forEach((p,i)=>{ctx.beginPath();ctx.arc(20+280*p[0],160-140*p[1],i===0||i===pts.length-1?5:7,0,Math.PI*2);ctx.fillStyle=i===0||i===pts.length-1?'#8a9ab4':'#faf7b0';ctx.fill();ctx.strokeStyle='#101729';ctx.stroke()});document.getElementById('easing-point-value').textContent=pts.map((p,i)=>`${i+1}: (${p[0].toFixed(3)}, ${p[1].toFixed(3)})`).join('　')}
+        function easingCanvasPosition(event){const canvas=document.getElementById('easing-preview'),rect=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,((event.clientX-rect.left)*canvas.width/rect.width-20)/280)),Math.max(0,Math.min(1,(160-(event.clientY-rect.top)*canvas.height/rect.height)/140))]}
+        function installEasingCanvas(){const canvas=document.getElementById('easing-preview');if(canvas.dataset.ready)return;canvas.dataset.ready='1';canvas.addEventListener('pointerdown',event=>{const p=easingCanvasPosition(event);let index=easingPoints.findIndex(q=>Math.hypot((q[0]-p[0])*280,(q[1]-p[1])*140)<11),created=false;if(index<0){if(easingPoints.length>=32)return;index=easingPoints.findIndex(q=>q[0]>p[0]);if(index<1||index>=easingPoints.length||easingPoints[index][0]-easingPoints[index-1][0]<0.011)return;const x=Math.max(easingPoints[index-1][0]+0.005,Math.min(easingPoints[index][0]-0.005,p[0]));easingPoints.splice(index,0,[x,p[1]]);created=true}easingDrag={index,created,moved:false,start:p};canvas.setPointerCapture(event.pointerId);drawEasingPreview()});canvas.addEventListener('pointermove',event=>{if(!easingDrag)return;const p=easingCanvasPosition(event),d=easingDrag;if(Math.hypot((p[0]-d.start[0])*280,(p[1]-d.start[1])*140)>4)d.moved=true;if(d.index>0&&d.index<easingPoints.length-1&&d.moved){easingPoints[d.index]=[Math.max(easingPoints[d.index-1][0]+0.005,Math.min(easingPoints[d.index+1][0]-0.005,p[0])),p[1]];drawEasingPreview()}});canvas.addEventListener('pointerup',()=>{const d=easingDrag;if(!d)return;if(!d.created&&!d.moved&&d.index>0&&d.index<easingPoints.length-1)easingPoints.splice(d.index,1);easingDrag=null;document.getElementById('easing-preset').value='custom';drawEasingPreview()});canvas.addEventListener('pointercancel',()=>{easingDrag=null})}
+        function splitEasing(raw){const match=String(raw).match(/^(.*)\|P:([\d.:]+)$/);if(match){const n=match[2].split(':').map(Number),points=[];for(let i=0;i<n.length;i+=2)points.push([n[i],n[i+1]]);return {value:match[1],easing:validEasing(points)?points:null}}const old=String(raw).match(/^(.*)\|E:([-\d.]+):([-\d.]+):([-\d.]+):([-\d.]+)$/);if(!old)return {value:raw,easing:null};const curve=old.slice(2).map(Number);return {value:old[1],easing:curve.length===4?Array.from({length:17},(_,i)=>[i/16,easingBezier(curve,i/16)]):null}}
+        function easingSuffix(event){return validEasing(event.easing)&&EASING_TYPES.has(event.type)?'|P:'+event.easing.flat().map(n=>+n.toFixed(5)).join(':'):''}
+        function easingBezier(curve,progress){if(progress<=0||progress>=1)return progress;const [x1,y1,x2,y2]=curve,value=(t,a,b)=>3*(1-t)*(1-t)*t*a+3*(1-t)*t*t*b+t*t*t;let lo=0,hi=1;for(let i=0;i<24;i++){const mid=(lo+hi)/2;if(value(mid,x1,x2)<progress)lo=mid;else hi=mid}return value((lo+hi)/2,y1,y2)}
+        function easingAt(curve,progress){if(!validEasing(curve)||progress<=0||progress>=1)return progress;let i=1;while(i<curve.length-1&&curve[i][0]<progress)i++;const a=curve[i-1],b=curve[i],span=b[0]-a[0],t=(progress-a[0])/span,prev=curve[Math.max(0,i-2)],next=curve[Math.min(curve.length-1,i+1)],m0=(b[1]-prev[1])/(b[0]-prev[0]),m1=(next[1]-a[1])/(next[0]-a[0]);const y=(2*t*t*t-3*t*t+1)*a[1]+(t*t*t-2*t*t+t)*span*m0+(-2*t*t*t+3*t*t)*b[1]+(t*t*t-t*t)*span*m1;return Math.max(Math.min(a[1],b[1]),Math.min(Math.max(a[1],b[1]),y))}
+        function legacyEasing(event){if(!event)return DEFAULT_EASINGS.linear;const type=event.type,val=String(event.val),mode=type==='JUDGE_LINE'||type==='LANE_POS'?val.split(',').at(-1):type==='NS'?val.split(',')[1]:type==='CAMERA'||type==='CAMERA_ADV'?parseCameraPreviewValue(val)?.mode:1;return mode==='EASE_IN'||mode===2||mode==='2'?Array.from({length:17},(_,i)=>[i/16,(i/16)**3]):mode==='EASE_OUT'||mode===3||mode==='3'?Array.from({length:17},(_,i)=>[i/16,1-(1-i/16)**3]):DEFAULT_EASINGS.linear}
+        function setDialogEasing(event){installEasingCanvas();refreshEasingPresets();setEasing(event?.easing||legacyEasing(event));document.getElementById('easing-name').value=''}
         function parseChangeValue(type, rawValue) {
+            if(type==='LANE_POS'){const laneCount=String(rawValue).split(',')[0].split(';').length;const spec=parseLanePositionSpec(rawValue,Math.max(1,Math.min(12,laneCount)));return spec.positions.map(pair=>pair.join(':')).join(';')+','+spec.duration+','+spec.mode;}
             if(type==='LANE_FOLD'){const spec=parseLaneFoldSpec(rawValue);return `${spec.target},${spec.duration}`;}
             if(type==='JUDGE_LINE'){const spec=parseJudgementLineSpec(rawValue);return spec.positions.join(';')+','+spec.duration+','+spec.mode;}
             if (type === 'SIG') return normalizeTimeSignature(rawValue);
@@ -1152,7 +1301,7 @@
             if (type === 'NS') {const ns=parseNsSpec(rawValue);return `${ns.target},${ns.mode},${ns.duration}`;}
             if (type === 'FILTER') {
                 const parts=String(rawValue).split(',');
-                const kind=['GLITCH','MONO','INVERT','BLOOM','SCANLINE','MOSAIC','BRIGHTNESS'].includes(String(parts[0]).trim().toUpperCase())?String(parts[0]).trim().toUpperCase():'GLITCH';
+                const kind=['GLITCH','MONO','INVERT','BLOOM','SCANLINE','MOSAIC','BRIGHTNESS','AFTERIMAGE'].includes(String(parts[0]).trim().toUpperCase())?String(parts[0]).trim().toUpperCase():'GLITCH';
                 const strength=Number.isFinite(parseFloat(parts[1]))?Math.max(kind==='BRIGHTNESS'?-100:0,Math.min(100,parseFloat(parts[1]))):0;
                 const duration=Number.isFinite(parseFloat(parts[2]))?Math.max(0,parseFloat(parts[2])):0;
                 const mode=String(parts[3]||'INSTANT').trim().toUpperCase()==='RAMP'?'RAMP':'INSTANT';
@@ -1358,6 +1507,7 @@
             const palette = document.getElementById('guide-palette');
             if (!palette) return;
             const current = normalizeHexColor(document.getElementById('guide-color')?.value || '#10b981');
+            document.getElementById('note-placement-panel').style.setProperty('--guide-note-color', current);
             palette.innerHTML = '';
             guidePaletteColors.forEach(color => {
                 const btn = document.createElement('button');
@@ -1678,7 +1828,7 @@
                         occupiedByOtherLayer(note.beat,lane) || (note.type==='long'&&occupiedByOtherLayer(note.endBeat,lane))))) {
                         alert('貼り付け先の別レイヤーに、同じレーン・同じ実時間のノーツがあります。');return;
                     }
-                    if(currentLayer!==1 && pasted.some(event=>['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(event.type))) {
+                    if(currentLayer!==1 && pasted.some(event=>['JUDGE_LINE','LANE_POS','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(event.type))) {
                         alert('この演出はレイヤー1にのみ貼り付けできます。');return;
                     }
                     recordUndo();
@@ -2038,7 +2188,14 @@
         }
 
         function resizeCanvas() {
-            canvas.width = START_X * 2 + LANE_WIDTH * TOTAL_LANES + CAMERA_LANE_GAP + CAMERA_LANE_WIDTH + BS_LANE_GAP + BS_LANE_WIDTH + BPM_LANE_GAP + BPM_LANE_WIDTH + SIG_LANE_GAP + SIG_LANE_WIDTH;
+            const main = document.getElementById('main-container');
+            const fixedWidth = START_X + CAMERA_LANE_GAP + CAMERA_LANE_WIDTH + BS_LANE_GAP + BS_LANE_WIDTH + BPM_LANE_GAP + BPM_LANE_WIDTH + SIG_LANE_GAP + SIG_LANE_WIDTH;
+            const compact = window.matchMedia('(max-width: 1600px)').matches;
+            const available = main.clientWidth - (compact ? 280 * 2 + 300 : 320 * 2 + 320) - minimapCanvas.offsetWidth - 5 - fixedWidth;
+            // Keep the total playable-lane width at its 8K size for every lane count.
+            const eightKeyLaneWidth = Math.min(50, Math.max(24, Math.floor(available / 8)));
+            LANE_WIDTH = eightKeyLaneWidth * 8 / TOTAL_LANES;
+            canvas.width = START_X + LANE_WIDTH * TOTAL_LANES + CAMERA_LANE_GAP + CAMERA_LANE_WIDTH + BS_LANE_GAP + BS_LANE_WIDTH + BPM_LANE_GAP + BPM_LANE_WIDTH + SIG_LANE_GAP + SIG_LANE_WIDTH;
             canvas.height = container.clientHeight; 
             minimapCanvas.height = container.clientHeight; 
         }
@@ -2219,14 +2376,15 @@
             }).sort((a,b)=>(a.beat||0)-(b.beat||0));
         }
         function cameraAtPreviewBeat(targetBeat) {
-            let from = {x:0,y:2.5,z:-6,rx:0,ry:0,rz:0}, to = {...from}, start = 0, duration = 0, mode = 1, advanced = false, transitionFromAdvanced = false;
+            let from = {x:0,y:2.5,z:-6,rx:0,ry:0,rz:0}, to = {...from}, start = 0, duration = 0, mode = 1, easing=null, advanced = false, transitionFromAdvanced = false;
             const lookAngles = position => {
                 const dx=-position.x,dy=laneFoldCenterY(laneFoldAtBeat(targetBeat))-position.y,dz=5-position.z,length=Math.hypot(dx,dy,dz)||1;
                 return {rx:Math.asin(dy/length)*180/Math.PI,ry:Math.atan2(dx,dz)*180/Math.PI,rz:0};
             };
             const at = beat => {
                 let t = duration <= 0 ? 1 : Math.max(0, Math.min(1, (beat - start) / duration));
-                if (mode === 2) t = t * t * t;
+                if(easing)t=easingAt(easing,t);
+                else if (mode === 2) t = t * t * t;
                 else if (mode === 3) t = 1 - Math.pow(1 - t, 3);
                 const viewAdvanced=advanced||(transitionFromAdvanced&&duration>0&&beat<start+duration);
                 return {x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t,rx:from.rx+(to.rx-from.rx)*t,ry:from.ry+(to.ry-from.ry)*t,rz:from.rz+(to.rz-from.rz)*t,advanced:viewAdvanced};
@@ -2248,7 +2406,7 @@
                 advanced = nextAdvanced;
                 const targetAngles=nextAdvanced?{rx:spec.rx||0,ry:spec.ry||0,rz:spec.rz||0}:lookAngles(spec);
                 to = {x:spec.x,y:spec.y,z:spec.z,...targetAngles};
-                start = event.beat || 0; duration = Math.max(0, spec.duration); mode = spec.mode;
+                start = event.beat || 0; duration = Math.max(0, spec.duration); mode = spec.mode;easing=event.easing;
             }
             return at(targetBeat);
         }
@@ -2278,24 +2436,26 @@
                 if(fill){gameCtx.fillStyle=fill;gameCtx.fill();}if(stroke){gameCtx.strokeStyle=stroke;gameCtx.lineWidth=width;gameCtx.stroke();}
             };
             const half=1.15,near=-4,far=52,laneWidth=half*2/TOTAL_LANES;
-            const fold=laneFoldAtBeat(viewBeat),foldProject=p=>project(mapLaneFold(p,fold));
+            const fold=laneFoldAtBeat(viewBeat),positionEvents=layerData(currentDifficulty,1).changeEvents.filter(e=>e.type==='LANE_POS').slice().sort((a,b)=>a.beat-b.beat);
+            const laneValues=lanePositionAtBeat(viewBeat,positionEvents),laneOffsets=laneValues.some(pair=>Math.abs(pair[0])>.00001||Math.abs(pair[1])>.00001)?laneValues:null;
+            const foldProject=(p,lane=null)=>project(mapLaneFold(p,fold,TOTAL_LANES,1,laneOffsets,lane));
             const cameraFever=feverSections.some(fs=>viewBeat>=fs.startBeat&&viewBeat<=fs.endBeat);
             for(let lane=0;lane<TOTAL_LANES;lane++){
                 const left=-half+lane*laneWidth,right=left+laneWidth;
-                drawFoldedQuad([{x:left,y:0,z:near},{x:right,y:0,z:near},{x:right,y:0,z:far},{x:left,y:0,z:far}],fold,ps=>polygon(ps,cameraFever?'rgba(255,255,255,.20)':lane%2?'rgba(11,25,44,.92)':'rgba(8,20,37,.92)',null));
+                drawFoldedQuad([{x:left,y:0,z:near},{x:right,y:0,z:near},{x:right,y:0,z:far},{x:left,y:0,z:far}],fold,ps=>polygon(ps,cameraFever?'rgba(255,255,255,.20)':lane%2?'rgba(11,25,44,.92)':'rgba(8,20,37,.92)',null),1,laneOffsets);
             }
-            for(let line=0;line<=TOTAL_LANES;line++){
-                const x=-half+line*laneWidth,a=foldProject({x,y:.012,z:near}),b=foldProject({x,y:.012,z:far});if(!a||!b)continue;
-                gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle=line===0||line===TOTAL_LANES?'#55aad7':'#254d6e';gameCtx.lineWidth=line===0||line===TOTAL_LANES?2:1;gameCtx.stroke();
+            for(let lane=0;lane<TOTAL_LANES;lane++)for(let edge=0;edge<=1;edge++){
+                const x=-half+(lane+edge)*laneWidth,a=foldProject({x,y:.012,z:near},lane),b=foldProject({x,y:.012,z:far},lane);if(!a||!b)continue;
+                gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle=lane===0&&edge===0||lane===TOTAL_LANES-1&&edge===1?'#55aad7':'#254d6e';gameCtx.lineWidth=lane===0&&edge===0||lane===TOTAL_LANES-1&&edge===1?2:1;gameCtx.stroke();
             }
             for(let z=4;z<=48;z+=4){
                 for(let lane=0;lane<TOTAL_LANES;lane++){
-                    const a=foldProject({x:-half+lane*laneWidth,y:.022,z}),b=foldProject({x:-half+(lane+1)*laneWidth,y:.022,z});if(!a||!b)continue;
+                    const a=foldProject({x:-half+lane*laneWidth,y:.022,z},lane),b=foldProject({x:-half+(lane+1)*laneWidth,y:.022,z},lane);if(!a||!b)continue;
                     gameCtx.beginPath();gameCtx.moveTo(a.x,a.y);gameCtx.lineTo(b.x,b.y);gameCtx.strokeStyle='rgba(90,170,230,.45)';gameCtx.lineWidth=1;gameCtx.stroke();
                 }
             }
             for(let lane=0;lane<TOTAL_LANES;lane++){
-                const judgeA=foldProject({x:-half+lane*laneWidth,y:.065,z:0}),judgeB=foldProject({x:-half+(lane+1)*laneWidth,y:.065,z:0});
+                const judgeA=foldProject({x:-half+lane*laneWidth,y:.065,z:0},lane),judgeB=foldProject({x:-half+(lane+1)*laneWidth,y:.065,z:0},lane);
                 if(judgeA&&judgeB){gameCtx.beginPath();gameCtx.moveTo(judgeA.x,judgeA.y);gameCtx.lineTo(judgeB.x,judgeB.y);gameCtx.strokeStyle='#00ffff';gameCtx.lineWidth=3;gameCtx.stroke();}
             }
             gameCtx.fillStyle='rgba(0,0,0,.68)';gameCtx.fillRect(5,h-43,w-10,38);
@@ -2679,6 +2839,15 @@
             const inBpm = mouseX >= bpmLaneX && mouseX <= bpmLaneX + BPM_LANE_WIDTH;
             const inSig = mouseX >= sigLaneX && mouseX <= sigLaneX + SIG_LANE_WIDTH;
             if (effectLanePage === 2) {
+                if(inSig){
+                    for(let i=changeEvents.length-1;i>=0;i--){
+                        const event=changeEvents[i];if(event.type!=='LANE_POS')continue;
+                        const duration=parseLanePositionSpec(event.val).duration;
+                        const a=beatToY(event.beat),b=beatToY(event.beat+duration);
+                        if(mouseY>=Math.min(a,b)-8&&mouseY<=Math.max(a,b)+8)return event;
+                    }
+                    return null;
+                }
                 if(inBpm){
                     for(let i=changeEvents.length-1;i>=0;i--){
                         const event=changeEvents[i];if(event.type!=='LANE_FOLD')continue;
@@ -2784,6 +2953,11 @@
             }
 
             if (effectLanePage === 2 && mouseX >= cameraLaneX) {
+                if(mouseX>=sigLaneX&&mouseX<=sigLaneX+SIG_LANE_WIDTH){
+                    const hit=findEffectEventAt(mouseX,mouseY);
+                    if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection()}
+                    openLanePositionDialog(snappedBeat,hit);return;
+                }
                 if(mouseX>=bpmLaneX&&mouseX<=bpmLaneX+BPM_LANE_WIDTH){
                     const hit=findEffectEventAt(mouseX,mouseY);
                     if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection();openSelectedEffectEditor();return;}
@@ -3087,7 +3261,7 @@
             const bsLaneX = cameraLaneX + CAMERA_LANE_WIDTH + BS_LANE_GAP;
             const bpmLaneX = bsLaneX + BS_LANE_WIDTH + BPM_LANE_GAP;
             const sigLaneX = bpmLaneX + BPM_LANE_WIDTH + SIG_LANE_GAP;
-            const effectLanes = effectLanePage === 2 ? { JUDGE_LINE: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], STAGE_VIS: [bsLaneX, bsLaneX + BS_LANE_WIDTH], LANE_FOLD: [bpmLaneX, bpmLaneX+BPM_LANE_WIDTH] } : effectLanePage === 1 ? {
+            const effectLanes = effectLanePage === 2 ? { JUDGE_LINE: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], STAGE_VIS: [bsLaneX, bsLaneX + BS_LANE_WIDTH], LANE_FOLD: [bpmLaneX, bpmLaneX+BPM_LANE_WIDTH], LANE_POS:[sigLaneX,sigLaneX+SIG_LANE_WIDTH] } : effectLanePage === 1 ? {
                 LANE_VIS: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], UI_VIS: [bsLaneX, bsLaneX + BS_LANE_WIDTH], NS: [bpmLaneX, bpmLaneX + BPM_LANE_WIDTH], FILTER: [sigLaneX, sigLaneX + SIG_LANE_WIDTH], GLITCH: [sigLaneX, sigLaneX + SIG_LANE_WIDTH]
             } : {
                 CAMERA: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH], CAMERA_ADV: [cameraLaneX, cameraLaneX + CAMERA_LANE_WIDTH],
@@ -3096,9 +3270,9 @@
             selectedEffectEvents = changeEvents.filter(event => {
                 const laneBounds = effectLanes[event.type];
                 if (!laneBounds || x2 < laneBounds[0] || x1 > laneBounds[1]) return false;
-                if (event.type === 'JUDGE_LINE' || event.type === 'CAMERA' || event.type === 'CAMERA_ADV' || event.type === 'NS' || event.type === 'FILTER' || event.type === 'GLITCH' || event.type === 'LANE_VIS' || event.type === 'UI_VIS' || event.type === 'STAGE_VIS' || event.type === 'LANE_FOLD') {
+                if (event.type === 'JUDGE_LINE' || event.type === 'LANE_POS' || event.type === 'CAMERA' || event.type === 'CAMERA_ADV' || event.type === 'NS' || event.type === 'FILTER' || event.type === 'GLITCH' || event.type === 'LANE_VIS' || event.type === 'UI_VIS' || event.type === 'STAGE_VIS' || event.type === 'LANE_FOLD') {
                     const spec = event.type.endsWith('_VIS') ? null : parseCameraPreviewValue(event.val);
-                    const duration = event.type === 'JUDGE_LINE' ? parseJudgementLineSpec(event.val).duration : event.type === 'NS' ? parseNsSpec(event.val).duration : event.type==='LANE_FOLD' ? parseLaneFoldSpec(event.val).duration : (event.type.endsWith('_VIS') || event.type === 'GLITCH' || event.type === 'FILTER') ? Math.max(0, parseFloat(String(event.val).split(',')[event.type === 'FILTER' ? 2 : 1]) || 0) : cameraTotalDuration(spec);
+                    const duration = event.type === 'JUDGE_LINE' ? parseJudgementLineSpec(event.val).duration : event.type==='LANE_POS'?parseLanePositionSpec(event.val).duration : event.type === 'NS' ? parseNsSpec(event.val).duration : event.type==='LANE_FOLD' ? parseLaneFoldSpec(event.val).duration : (event.type.endsWith('_VIS') || event.type === 'GLITCH' || event.type === 'FILTER') ? Math.max(0, parseFloat(String(event.val).split(',')[event.type === 'FILTER' ? 2 : 1]) || 0) : cameraTotalDuration(spec);
                     const eventY1 = beatToY(event.beat), eventY2 = beatToY(event.type==='JUDGE_LINE'?judgementLineVisualEndBeat(event):event.type==='FILTER'||event.type==='GLITCH'?filterVisualEndBeat(event):event.beat+duration);
                     const top = Math.min(eventY1, eventY2), bottom = Math.max(eventY1, eventY2);
                     return Math.max(bottom, top + 7) >= y1 && top <= y2;
@@ -3265,6 +3439,7 @@
             document.getElementById('dialog-overlay').style.display = 'block';
             document.getElementById('gimmick-dialog').style.display = 'flex';
             updateGimmickDialogFields();
+            setDialogEasing(null);
         }
 
         function openCameraGimmickDialog(beat) {
@@ -3284,6 +3459,7 @@
             document.getElementById('camera-duration').value = 1;
             resetSecondCameraStage();
             updateGimmickDialogFields();
+            setDialogEasing(null);
             document.getElementById('dialog-overlay').style.display = 'block';
             document.getElementById('gimmick-dialog').style.display = 'flex';
         }
@@ -3336,6 +3512,7 @@
             document.getElementById('ns-mode').value = '1';
             document.getElementById('ns-duration').value = '1';
             updateGimmickDialogFields();
+            setDialogEasing(null);
             document.getElementById('dialog-overlay').style.display = 'block';
             document.getElementById('gimmick-dialog').style.display = 'flex';
         }
@@ -3347,6 +3524,7 @@
         function openSelectedEffectEditor() {
             if (!selectedCameraEvent) return;
             if(selectedCameraEvent.type==='JUDGE_LINE'){openJudgementLineDialog(selectedCameraEvent.beat,selectedCameraEvent);return;}
+            if(selectedCameraEvent.type==='LANE_POS'){openLanePositionDialog(selectedCameraEvent.beat,selectedCameraEvent);return;}
             if (selectedCameraEvent.type === 'BS' || selectedCameraEvent.type === 'NS' || selectedCameraEvent.type === 'BPM' || selectedCameraEvent.type === 'SIG' || selectedCameraEvent.type === 'FILTER' || selectedCameraEvent.type === 'GLITCH' || selectedCameraEvent.type === 'LANE_VIS' || selectedCameraEvent.type === 'UI_VIS' || selectedCameraEvent.type === 'STAGE_VIS' || selectedCameraEvent.type === 'LANE_FOLD') {
                 editingCameraEvent = selectedCameraEvent;
                 activeDialogBeat = selectedCameraEvent.beat;
@@ -3390,6 +3568,7 @@
                     }
                 }
                 updateGimmickDialogFields();
+                setDialogEasing(selectedCameraEvent);
                 document.getElementById('dialog-overlay').style.display = 'block';
                 document.getElementById('gimmick-dialog').style.display = 'flex';
                 return;
@@ -3414,6 +3593,7 @@
             resetSecondCameraStage();
             if(spec.next){document.getElementById('camera-sequence').value='2';for(const key of ['x','y','z','rx','ry','rz','mode','duration'])document.getElementById('camera2-'+key).value=spec.next[key]??0;}
             updateGimmickDialogFields();
+            setDialogEasing(selectedCameraEvent);
             document.getElementById('dialog-overlay').style.display = 'block';
             document.getElementById('gimmick-dialog').style.display = 'flex';
         }
@@ -3442,11 +3622,13 @@
             const filter = type === 'FILTER';
             const judgementLine = type === 'JUDGE_LINE';
             document.getElementById('judgement-line-value-group').style.display=judgementLine?'flex':'none';
+            const lanePosition=type==='LANE_POS';
+            document.getElementById('lane-position-value-group').style.display=lanePosition?'flex':'none';
             const visibility = type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS';
             const eachLane=type==='LANE_VIS'&&document.getElementById('visibility-scope').value==='each';
             const laneInputs=document.getElementById('lane-transparency-inputs');
             if(laneInputs.children.length!==TOTAL_LANES)laneInputs.innerHTML=Array.from({length:TOTAL_LANES},(_,lane)=>`<label style="font-size:11px;">${lane+1} レーン <input class="lane-transparency-value" type="number" min="0" max="100" step="any" value="0"></label>`).join('');
-            document.getElementById('dialog-value-group').style.display = camera || visibility || ns || filter || judgementLine || type==='LANE_FOLD' ? 'none' : 'flex';
+            document.getElementById('dialog-value-group').style.display = camera || visibility || ns || filter || judgementLine || lanePosition || type==='LANE_FOLD' ? 'none' : 'flex';
             document.getElementById('lane-fold-value-group').style.display = type==='LANE_FOLD' ? 'flex' : 'none';
             document.getElementById('ns-value-group').style.display = ns ? 'flex' : 'none';
             document.getElementById('filter-value-group').style.display = filter ? 'flex' : 'none';
@@ -3455,20 +3637,25 @@
             document.getElementById('visibility-value-group').style.display = visibility&&!eachLane ? 'flex' : 'none';
             document.getElementById('lane-transparency-group').style.display = eachLane ? 'flex' : 'none';
             document.getElementById('camera-value-group').style.display = camera ? 'flex' : 'none';
+            const hasEasing=EASING_TYPES.has(type);
+            document.getElementById('easing-value-group').style.display = hasEasing ? 'flex' : 'none';
+            document.getElementById('gimmick-dialog').classList.toggle('has-easing',hasEasing);
             document.getElementById('camera-rotation-group').style.display = type === 'CAMERA_ADV' ? 'grid' : 'none';
         }
 
         function updateFilterKind() {
-            const bright=document.getElementById('filter-kind').value==='BRIGHTNESS';
+            const kind=document.getElementById('filter-kind').value;
+            const bright=kind==='BRIGHTNESS';
             const input=document.getElementById('filter-strength');input.min=bright?-100:0;
             if(!bright&&parseFloat(input.value)<0)input.value=0;
-            document.getElementById('filter-strength-label').textContent=bright?'明るさ（−100～100、0：通常）':'強度（0～100）';
+            document.getElementById('filter-strength-label').textContent=bright?'明るさ（−100～100、0：通常）':kind==='AFTERIMAGE'?'強度（0～100、100：1秒で消える）':'強度（0～100）';
         }
         function updateFilterModeHint() {
             updateFilterKind();
             const ramp=document.getElementById('filter-mode').value==='RAMP';
             document.getElementById('filter-duration-label').textContent=ramp?'目標強度に達するまでの拍数（上限なし）':'継続拍数（上限なし）';
-            document.getElementById('filter-duration-hint').textContent=ramp?'現在の強度から目標値へ変化し、到達後は次のFILTER設定まで維持します。':'指定拍数が過ぎると自動で消えます。0拍は即終了します。';
+            const trail=document.getElementById('filter-kind').value==='AFTERIMAGE'?'各残像は強度÷100秒かけて消えます。イベント終了後も残像だけ自然に消えます。':'';
+            document.getElementById('filter-duration-hint').textContent=trail+(ramp?'現在の強度から目標値へ変化し、到達後は次のFILTER設定まで維持します。':'指定拍数が過ぎると自動で消えます。0拍は即終了します。');
         }
 
         function cameraDialogValue() {
@@ -3512,12 +3699,16 @@
 
         function saveGimmickDialog() {
             const type = document.getElementById('dialog-type').value;
-            if(currentLayer!==1 && ['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type)) {
+            const easing=EASING_TYPES.has(type)?currentEasing():null;
+            if(EASING_TYPES.has(type)&&!easing){alert('イージングの数値を確認してください。');return;}
+            if(currentLayer!==1 && ['JUDGE_LINE','LANE_POS','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type)) {
                 alert('この演出はレイヤー1でのみ設定できます。'); return;
             }
             const judgementLineValue=type==='JUDGE_LINE'?judgementLineDialogValue():undefined;
             if(judgementLineValue===null)return;
-            const rawVal = type==='JUDGE_LINE'?judgementLineValue:(type === 'CAMERA' || type === 'CAMERA_ADV') ? cameraDialogValue() :
+            const lanePositionValue=type==='LANE_POS'?lanePositionDialogValue():undefined;
+            if(lanePositionValue===null)return;
+            const rawVal = type==='JUDGE_LINE'?judgementLineValue:type==='LANE_POS'?lanePositionValue:(type === 'CAMERA' || type === 'CAMERA_ADV') ? cameraDialogValue() :
                 type === 'LANE_FOLD' ? `${document.getElementById('lane-fold-target').value},${document.getElementById('lane-fold-duration').value}` :
                 type==='LANE_VIS'&&document.getElementById('visibility-scope').value==='each' ? `${[...document.querySelectorAll('.lane-transparency-value')].map(input=>Math.max(0,Math.min(100,Number(input.value)||0))).join(';')},${Math.max(0,Math.min(32,parseFloat(document.getElementById('lane-transparency-duration').value)||0))}` :
                 (type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS') ? `${document.getElementById('visibility-target').value},${Math.max(0,Math.min(32,parseFloat(document.getElementById('visibility-duration').value) || 0))}` :
@@ -3528,6 +3719,7 @@
                 recordUndo();
                 editingCameraEvent.type = type;
                 editingCameraEvent.val = val;
+                editingCameraEvent.easing = easing;
                 selectedCameraEvent = editingCameraEvent;
                 selectedEffectEvents = [editingCameraEvent];
                 updateGimmickList();
@@ -3536,7 +3728,7 @@
             }
             const exist = changeEvents.find(e => e.type === type && Math.abs(e.beat - activeDialogBeat) < 0.01 && (type!=='LANE_VIS'||String(e.val).includes(';')===String(val).includes(';')));
             recordUndo();
-            if(exist) exist.val = val; else changeEvents.push({ beat: activeDialogBeat, type: type, val: val });
+            if(exist){exist.val=val;exist.easing=easing}else changeEvents.push({ beat: activeDialogBeat, type: type, val: val, easing });
             updateGimmickList(); closeGimmickDialog();
         }
 
@@ -3666,7 +3858,7 @@
             });
 
             changeEvents.forEach(e => {
-                if (e.type === 'JUDGE_LINE' || e.type === 'CAMERA' || e.type === 'CAMERA_ADV' || e.type === 'BS' || e.type === 'NS' || e.type === 'BPM' || e.type === 'SIG' || e.type === 'FILTER' || e.type === 'GLITCH' || e.type === 'LANE_VIS' || e.type === 'UI_VIS' || e.type === 'STAGE_VIS' || e.type === 'LANE_FOLD') return;
+                if (e.type === 'JUDGE_LINE' || e.type === 'LANE_POS' || e.type === 'CAMERA' || e.type === 'CAMERA_ADV' || e.type === 'BS' || e.type === 'NS' || e.type === 'BPM' || e.type === 'SIG' || e.type === 'FILTER' || e.type === 'GLITCH' || e.type === 'LANE_VIS' || e.type === 'UI_VIS' || e.type === 'STAGE_VIS' || e.type === 'LANE_FOLD') return;
                 if (e.beat < minRenderBeat - 1 || e.beat > maxRenderBeat + 1) return;
                 const y = beatToY(e.beat); ctx.strokeStyle = '#ff55ff'; ctx.lineWidth = 2;
                 ctx.beginPath(); ctx.moveTo(START_X, y); ctx.lineTo(START_X + TOTAL_LANES * LANE_WIDTH, y); ctx.stroke();
@@ -3911,6 +4103,23 @@
                     ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(spec.target),foldX+BPM_LANE_WIDTH/2,top+8);
                 }
                 ctx.fillStyle='#8de8ff';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText('FOLD',foldX+BPM_LANE_WIDTH/2,15);
+                const posX=foldX+BPM_LANE_WIDTH+SIG_LANE_GAP;
+                ctx.fillStyle='rgba(116,215,255,.08)';ctx.fillRect(posX,0,SIG_LANE_WIDTH,canvas.height);
+                ctx.strokeStyle='rgba(116,215,255,.65)';ctx.lineWidth=1;ctx.strokeRect(posX,0,SIG_LANE_WIDTH,canvas.height);
+                for(let b=cameraGridStart;b<=maxRenderBeat+cameraGridStep;b+=cameraGridStep){
+                    const y=beatToY(b);ctx.strokeStyle=Math.abs(b-Math.round(b))<.001?'rgba(255,255,255,.32)':'rgba(116,215,255,.13)';
+                    ctx.beginPath();ctx.moveTo(posX,y);ctx.lineTo(posX+SIG_LANE_WIDTH,y);ctx.stroke();
+                }
+                for(const event of changeEvents){
+                    if(event.type!=='LANE_POS')continue;
+                    const spec=parseLanePositionSpec(event.val);
+                    if(event.beat+spec.duration<minRenderBeat-1||event.beat>maxRenderBeat+1)continue;
+                    const a=beatToY(event.beat),b=beatToY(event.beat+spec.duration),top=Math.min(a,b),height=Math.max(14,Math.abs(a-b));
+                    ctx.fillStyle='rgba(63,149,202,.75)';ctx.fillRect(posX+3,top,SIG_LANE_WIDTH-6,height);
+                    ctx.strokeStyle=selectedEffects.has(event)?'#fff':'#b5eeff';ctx.lineWidth=selectedEffects.has(event)?3:1;ctx.strokeRect(posX+3,top,SIG_LANE_WIDTH-6,height);
+                    ctx.fillStyle='#fff';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('XY',posX+SIG_LANE_WIDTH/2,top+8);
+                }
+                ctx.fillStyle='#9fe5ff';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText('XY',posX+SIG_LANE_WIDTH/2,15);
             }
             ctx.fillStyle='#8b949e';ctx.font='10px Arial';ctx.textAlign='left';ctx.textBaseline='alphabetic';
             ctx.fillText((effectLanePage+1)+'/3  ← →',START_X+TOTAL_LANES*LANE_WIDTH+CAMERA_LANE_GAP,canvas.height-8);
@@ -4190,9 +4399,10 @@
                         if(parts.length >= 3) {
                             const type = parts[1].trim();
                             if (type === 'TS' || type === 'LANE') return;
-                            const rawVal = parts.slice(2).join(',').trim();
-                            if(activeImportLayer===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type))
-                                layerData(activeImportDiff,activeImportLayer).changeEvents.push({ beat: parseFloat(parts[0]), type: type, val: parseChangeValue(type, rawVal) });
+                            const parsed=splitEasing(parts.slice(2).join(',').trim());
+                            const rawVal=parsed.value;
+                            if(activeImportLayer===1 || !['JUDGE_LINE','LANE_POS','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(type))
+                                layerData(activeImportDiff,activeImportLayer).changeEvents.push({ beat: parseFloat(parts[0]), type: type, val: parseChangeValue(type, rawVal), easing: parsed.easing });
                         }
                     } else {
                         const parts = line.split(','); if (parts.length < 2) return;
@@ -4358,9 +4568,9 @@
                 const layer=layerData(d,layerNumber);
                 if(layerNumber>1 && !layer.notes.length && !layer.changeEvents.length) continue;
                 output.push(`LAYER: ${layerNumber}`);
-                const exportedChanges = layer.changeEvents.filter(e => e.type !== 'TS' && e.type !== 'LANE' && (layerNumber===1 || !['JUDGE_LINE','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(e.type)));
+                const exportedChanges = layer.changeEvents.filter(e => e.type !== 'TS' && e.type !== 'LANE' && (layerNumber===1 || !['JUDGE_LINE','LANE_POS','FILTER','GLITCH','LANE_VIS','UI_VIS','STAGE_VIS','CAMERA','CAMERA_ADV','LANE_FOLD'].includes(e.type)));
                 exportedChanges.sort((a,b) => (a.beat || 0) - (b.beat || 0));
-                exportedChanges.forEach(e => { output.push(`CHANGE: ${formatChartBeat(e.beat)}, ${e.type}, ${formatChangeValue(e)}`); });
+                exportedChanges.forEach(e => { output.push(`CHANGE: ${formatChartBeat(e.beat)}, ${e.type}, ${formatChangeValue(e)}${easingSuffix(e)}`); });
                 
                 if(layerNumber===1) { dData.feverSections.sort((a,b) => a.startBeat - b.startBeat);
                 dData.feverSections.forEach(fs => { output.push(`FEVER: ${formatChartBeat(fs.startBeat)}-${formatChartBeat(fs.endBeat)}`); }); }
@@ -4529,15 +4739,15 @@
         function buildNoteSpeedSegments(events) {
             let state={from:1,to:1,start:0,duration:0,mode:1};
             const progress=(t,mode)=>mode===2?t*t*t:mode===3?1-Math.pow(1-t,3):t;
-            const at=(s,b)=>s.duration<=0?s.to:s.from+(s.to-s.from)*progress(Math.max(0,Math.min(1,(b-s.start)/s.duration)),s.mode);
+            const at=(s,b)=>s.duration<=0?s.to:s.from+(s.to-s.from)*(s.easing?easingAt(s.easing,Math.max(0,Math.min(1,(b-s.start)/s.duration))):progress(Math.max(0,Math.min(1,(b-s.start)/s.duration)),s.mode));
             const sorted=events.slice().sort((a,b)=>(a.beat||0)-(b.beat||0));
-            for(const event of sorted){if((Number(event.beat)||0)<=0){const spec=parseNsSpec(event.val);state={from:at(state,0),to:spec.target,start:0,duration:spec.duration,mode:spec.mode};if(!spec.duration)state.from=state.to;}}
+            for(const event of sorted){if((Number(event.beat)||0)<=0){const spec=parseNsSpec(event.val);state={from:at(state,0),to:spec.target,start:0,duration:spec.duration,mode:spec.mode,easing:event.easing};if(!spec.duration)state.from=state.to;}}
             const segments=[{beat:0,...state}];
             for(const event of sorted){
                 const beat=Number(event.beat)||0;
                 if(beat<=0)continue;
                 const spec=parseNsSpec(event.val);
-                state={from:at(state,beat),to:spec.target,start:beat,duration:spec.duration,mode:spec.mode};
+                state={from:at(state,beat),to:spec.target,start:beat,duration:spec.duration,mode:spec.mode,easing:event.easing};
                 if(!spec.duration)state.from=state.to;
                 const segment={beat,...state};
                 if(segments[segments.length-1].beat===beat)segments[segments.length-1]=segment;
@@ -4552,7 +4762,7 @@
             const state=segments[low];
             if(state.duration<=0)return state.to;
             const t=Math.max(0,Math.min(1,(targetBeat-state.start)/state.duration));
-            const progress=state.mode===2?t*t*t:state.mode===3?1-Math.pow(1-t,3):t;
+            const progress=state.easing?easingAt(state.easing,t):state.mode===2?t*t*t:state.mode===3?1-Math.pow(1-t,3):t;
             return state.from+(state.to-state.from)*progress;
         }
         function testCurrentBeat() {
@@ -4570,6 +4780,7 @@
             testPlay.bsEvents=sorted('BS');
             testPlay.nsEvents=sorted('NS');
             testPlay.judgementLineEvents=sorted('JUDGE_LINE').map(event=>({...event,spec:parseJudgementLineSpec(event.val)}));
+            testPlay.lanePositionEvents=sorted('LANE_POS').map(event=>({...event,spec:parseLanePositionSpec(event.val)}));
             testPlay.nsScrollSegments=buildNoteSpeedSegments(testPlay.nsEvents);
             testPlay.cameraEvents=expandCameraEvents(master.changeEvents);
             testPlay.feverSections=master.feverSections;
@@ -4660,7 +4871,7 @@
         function resizeTestPlay(){const c=document.getElementById('test-play-canvas'),d=devicePixelRatio||1;c.width=Math.max(1,Math.round(innerWidth*d));c.height=Math.max(1,Math.round(innerHeight*d));}
 
         function visibilityAtBeat(type, beat) {
-            let from=1,to=1,start=0,duration=0;
+            let from=1,to=1,start=0,duration=0,easing=null;
             for(const event of testPlay.visibilityEvents?.[type] || []){
                 const parts=String(event.val).split(',');
                 if(type==='LANE_VIS'&&parts[0].includes(';'))continue;
@@ -4670,27 +4881,27 @@
                     break;
                 }
                 const progress=duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration));
-                from=from+(to-from)*progress;
+                from=from+(to-from)*easingAt(easing,progress);
                 to=Math.max(0,Math.min(1,(parseFloat(parts[0])||0)/100));
-                start=event.beat;duration=eventDuration;
+                start=event.beat;duration=eventDuration;easing=event.easing;
             }
-            return from+(to-from)*(duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
+            return from+(to-from)*easingAt(easing,duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration)));
         }
 
         function laneTransparencyAtBeat(beat,events=layerData(currentDifficulty,1).changeEvents) {
-            let from=Array(TOTAL_LANES).fill(0),to=from.slice(),start=0,duration=0;
+            let from=Array(TOTAL_LANES).fill(0),to=from.slice(),start=0,duration=0,easing=null;
             for(const event of events.filter(e=>e.type==='LANE_VIS'&&String(e.val).includes(';')).sort((a,b)=>a.beat-b.beat)){
                 if(event.beat>beat)break;
                 const progress=duration<=0?1:Math.max(0,Math.min(1,(event.beat-start)/duration));
-                from=from.map((value,lane)=>value+(to[lane]-value)*progress);
+                from=from.map((value,lane)=>value+(to[lane]-value)*easingAt(easing,progress));
                 const [values,beats='0']=String(event.val).split(',');
                 const targets=values.split(';').map(Number);
                 if(targets.length!==TOTAL_LANES||targets.some(value=>!Number.isFinite(value)))continue;
                 to=targets.map(value=>Math.max(0,Math.min(100,value))/100);
-                start=event.beat;duration=Math.max(0,Number(beats)||0);
+                start=event.beat;duration=Math.max(0,Number(beats)||0);easing=event.easing;
             }
             const progress=duration<=0?1:Math.max(0,Math.min(1,(beat-start)/duration));
-            return from.map((value,lane)=>value+(to[lane]-value)*progress);
+            return from.map((value,lane)=>value+(to[lane]-value)*easingAt(easing,progress));
         }
 
         function testCoveredHeld(note) { for(let lane=Math.max(1,note.lane);lane<=Math.min(TOTAL_LANES,note.lane+largeNoteSpan(note)-1);lane++)if(testPlay.held.has(lane))return true;return false; }
@@ -4747,6 +4958,7 @@
             const nearDepth=.101,intersect=(a,b)=>{const da=depthOf(a),db=depthOf(b),t=(nearDepth-da)/(db-da);return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};};
             const clipPoly=points=>{const out=[];for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],aIn=depthOf(a)>nearDepth,bIn=depthOf(b)>nearDepth;if(aIn)out.push(a);if(aIn!==bIn)out.push(intersect(a,b));}return out;};
             const poly=(ps,fill)=>{const clipped=clipPoly(ps);if(clipped.length<3)return;const pp=clipped.map(project);if(pp.some(p=>!p))return;g.beginPath();g.moveTo(pp[0].x,pp[0].y);for(let i=1;i<pp.length;i++)g.lineTo(pp[i].x,pp[i].y);g.closePath();g.fillStyle=fill;g.fill();};
+            const laneValues=lanePositionAtBeat(beat,testPlay.lanePositionEvents||[]),laneOffsets=laneValues.some(pair=>Math.abs(pair[0])>.00001||Math.abs(pair[1])>.00001)?laneValues:null;
             const largeTexture=(left,right,nearZ,farZ,textureSource=testLargeTexture)=>{
                 const edge=Math.min((right-left)*.18,(right-left)/3),xs=[left,left+edge,right-edge,right];
                 for(let i=0;i<3;i++){
@@ -4755,7 +4967,8 @@
                         const seam=-1.15+(Math.floor((x0+1.15+.000001)/step)+1)*step;
                         let x1=Math.min(xs[i+1],seam);if(x1<=x0+.000001)x1=xs[i+1];
                         const lift=1-.9*Math.abs(fold)/100;
-                        const a=project(mapLaneFold({x:x0,y:.052,z:nearZ},fold,TOTAL_LANES,lift)),b=project(mapLaneFold({x:x1,y:.052,z:nearZ},fold,TOTAL_LANES,lift)),c=project(mapLaneFold({x:x0,y:.052,z:farZ},fold,TOTAL_LANES,lift));
+                        const laneIndex=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((x0+x1)/2+1.15)/step)));
+                        const a=project(mapLaneFold({x:x0,y:.052,z:nearZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex)),b=project(mapLaneFold({x:x1,y:.052,z:nearZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex)),c=project(mapLaneFold({x:x0,y:.052,z:farZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex));
                         if(!a||!b||!c)return false;
                         const srcX=i*128+(x0-xs[i])/(xs[i+1]-xs[i])*128,srcWidth=(x1-x0)/(xs[i+1]-xs[i])*128;
                         g.save();
@@ -4770,12 +4983,13 @@
             const line3d=(a,b,color,width)=>{let da=depthOf(a),db=depthOf(b);if(da<=nearDepth&&db<=nearDepth)return;if(da<=nearDepth)a=intersect(a,b);else if(db<=nearDepth)b=intersect(b,a);const pa=project(a),pb=project(b);if(!pa||!pb)return;g.beginPath();g.moveTo(pa.x,pa.y);g.lineTo(pb.x,pb.y);g.strokeStyle=color;g.lineWidth=width;g.stroke();};
             const half=1.15,near=-12,far=52,noteFar=45,lw=2.3/TOTAL_LANES,scroll=getTestPlayScrollPos(beat),nsMultiplier=getTestPlayNsMultiplierAt(beat),zOf=b=>(getTestPlayScrollPos(b)-scroll)*testPlay.speed*10;
             const songSeconds=testSongSeconds(),chartWaiting=chartOffsetSeconds()>0&&songSeconds<chartOffsetSeconds();
-            const fold=laneFoldAtBeat(beat),lanePoly=(ps,fill)=>drawFoldedQuad(ps,fold,vertices=>poly(vertices,fill),1-.9*Math.abs(fold)/100);
+            const fold=laneFoldAtBeat(beat),lanePoly=(ps,fill)=>drawFoldedQuad(ps,fold,vertices=>poly(vertices,fill),1-.9*Math.abs(fold)/100,laneOffsets);
             window.drawMobileSideLights?.(poly,scroll,testPlay.speed,nsMultiplier);
             const judgementPositions=judgementLinePositionsAt(beat,testPlay.judgementLineEvents||[]);
             const depthAtFraction=(fraction,lane)=>{
                 if(fraction<=0)return 0;if(fraction>=1)return noteFar;
-                const laneCenter=mapLaneFold({x:-half+(lane+.5)*lw,y:0,z:0},fold);
+                const physicalLane=TOTAL_LANES-1-lane;
+                const laneCenter=mapLaneFold({x:-half+(physicalLane+.5)*lw,y:0,z:0},fold,TOTAL_LANES,1,laneOffsets,physicalLane);
                 const screenY=z=>project({x:laneCenter.x,y:laneCenter.y,z})?.y;
                 let nearZ=0,nearY=screenY(nearZ);const farY=screenY(noteFar);
                 if(!Number.isFinite(nearY))for(const candidate of [.11,.25,.5,1,2,4]){
@@ -4803,7 +5017,7 @@
             }
             const trackVisibility=visibilityAtBeat('LANE_VIS',beat),laneTransparency=laneTransparencyAtBeat(beat);
             for(let lane=1;lane<=TOTAL_LANES;lane++){g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);const l=half-lane*lw;lanePoly([{x:l,y:.004,z:near},{x:l+lw,y:.004,z:near},{x:l+lw,y:.004,z:far},{x:l,y:.004,z:far}],lane%2?'rgb(8,20,37)':'rgb(11,25,44)');}
-            for(let line=0;line<=TOTAL_LANES;line++){const left=TOTAL_LANES-line,right=left-1;g.globalAlpha=trackVisibility*Math.max(left<TOTAL_LANES?1-laneTransparency[left]:0,right>=0?1-laneTransparency[right]:0);const x=-half+line*lw;line3d(mapLaneFold({x,y:.014,z:near},fold),mapLaneFold({x,y:.014,z:far},fold),line===0||line===TOTAL_LANES?'rgb(85,170,215)':'rgb(37,77,110)',(line===0||line===TOTAL_LANES?2:1)*(devicePixelRatio||1));}
+            for(let lane=0;lane<TOTAL_LANES;lane++)for(let edge=0;edge<=1;edge++){g.globalAlpha=trackVisibility*(1-laneTransparency[TOTAL_LANES-1-lane]);const x=-half+(lane+edge)*lw;line3d(mapLaneFold({x,y:.014,z:near},fold,TOTAL_LANES,1,laneOffsets,lane),mapLaneFold({x,y:.014,z:far},fold,TOTAL_LANES,1,laneOffsets,lane),edge===0&&lane===0||edge===1&&lane===TOTAL_LANES-1?'rgb(85,170,215)':'rgb(37,77,110)',(edge===0&&lane===0||edge===1&&lane===TOTAL_LANES-1?2:1)*(devicePixelRatio||1));}
             g.globalAlpha=1;
             const unit=testPlay.speed*10,minScroll=scroll+near/unit,maxScroll=scroll+noteFar/unit;
             if(!chartWaiting)for(const record of visibleTestRecords(testPlay.measureIndex,minScroll,maxScroll)){const z=(record.scrollStart-scroll)*unit;for(let lane=1;lane<=TOTAL_LANES;lane++){g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);const x=half-lane*lw;lanePoly([{x,y:.022,z:z-.012},{x:x+lw,y:.022,z:z-.012},{x:x+lw,y:.022,z:z+.012},{x,y:.022,z:z+.012}],'rgba(90,170,230,.39)');}}
@@ -5009,5 +5223,5 @@
             // Web: no automatic backup restore.
         };
     </script>
-<script src="mobile-editor.js?v=20261127-offset-opacity"></script></body>
+<script src="mobile-editor.js?v=20261204-lane-position"></script></body>
 </html>

@@ -89,6 +89,7 @@ internal sealed partial class IosLaneRenderer : GLKViewDelegate
         MobileSideLights.Append(geometry,p,MobileChart.ScrollPosition(diff,chart.Bpm,beat),Settings.NoteSpeed,MobileChart.NsMultiplierAt(diff,beat),true);
         if(Settings.StageDecorations)s.StageMap.Append(geometry,s,p,Seconds,Settings.NoteSpeed,true);
         p.FoldEnabled=true;
+        p.SetLanePosition(diff,beat);
         for(int i=0;i<lanes;i++)depths[i]=Math.Max(p.DepthAtScreenFraction(depths[i]/100,-1.15+(i+.5)*width,0),2*Math.Abs(p.FoldAmount)/100);
         if(!chartWaiting&&Settings.ChordLinks)s.ChordLinks.Append(geometry,s,p,Seconds,Settings.NoteSpeed,depths,true);
         for(int lane=1;lane<=lanes;lane++)Quad(p,1.15-lane*width,1.15-(lane-1)*width,-12,52,.004,lane%2==1?8:11,lane%2==1?20:25,lane%2==1?37:44,alpha*(1-laneTransparency[lane-1]));
@@ -154,9 +155,11 @@ internal sealed partial class IosLaneRenderer : GLKViewDelegate
     private void Quad(MobileProjection p,double left,double right,double near,double far,double y,int r,int g,int b,double a,int[]? region=null)
     {
         if(far<=near||right<=left||a<=0)return;
-        MobileLaneFold.Split(left,right,p.FoldLanes,p.FoldEnabled?p.FoldAmount:0,Emit);
+        MobileLaneFold.Split(left,right,p.FoldLanes,p.FoldEnabled?p.FoldAmount:0,Emit,p.FoldEnabled&&p.HasLanePosition);
+        p.ActiveShiftLane=-1;
         void Emit(double segmentLeft,double segmentRight)
         {
+        p.ActiveShiftLane=p.LaneAtX((segmentLeft+segmentRight)*.5);
         float[] v=new float[40];
         float u0=(float)((segmentLeft-left)/(right-left)),u1=(float)((segmentRight-left)/(right-left));
         Put(0,segmentLeft,far,u0,0);Put(1,segmentRight,far,u1,0);Put(2,segmentRight,near,u1,1);Put(3,segmentLeft,near,u0,1);
