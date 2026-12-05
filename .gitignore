@@ -1,4 +1,6 @@
 .local-build/
+apk/obj/
+android-editor/obj/
 ios-editor/bin/
 ios-editor/obj/
 ios-editor/Assets.xcassets/AppIcon.appiconset/icon-1024.png

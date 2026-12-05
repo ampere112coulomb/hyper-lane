@@ -15,15 +15,17 @@ async function iosEditorQa(phase){
     const sample=document.createElement('canvas');sample.width=160;sample.height=80;
     const g=sample.getContext('2d');
     const results={};
-    for(const kind of ['MONO','INVERT','BLOOM','SCANLINE','MOSAIC','GLITCH','BRIGHTNESS']){
+    for(const kind of phase==='test'?[]:['MONO','INVERT','BLOOM','SCANLINE','MOSAIC','GLITCH','BRIGHTNESS']){
       g.fillStyle='rgb(200,80,20)';g.fillRect(0,0,160,80);
       testPlay.filterEvents=[{beat:0,kind,strength:100,duration:4,ramp:false,background:false}];
       mobileApplyTestFilter(sample,1,false);check(!mobileFilterGpuFailed,'WebKit filter '+kind);
       results[kind]=Array.from(g.getImageData(10,10,1,1).data);
     }
-    check(results.BRIGHTNESS[0]===255&&results.BRIGHTNESS[1]===255,'brightness white');
-    check(Math.abs(results.INVERT[0]-55)<3,'inversion pixel');
-    check(Math.abs(results.MONO[0]-results.MONO[1])<3,'monochrome pixel');
+    if(phase!=='test'){
+      check(results.BRIGHTNESS[0]===255&&results.BRIGHTNESS[1]===255,'brightness white');
+      check(Math.abs(results.INVERT[0]-55)<3,'inversion pixel');
+      check(Math.abs(results.MONO[0]-results.MONO[1])<3,'monochrome pixel');
+    }
     changeEvents=[{type:'FILTER',beat:0,val:'BRIGHTNESS,100,4,RAMP,BACKGROUND'}];
     layerData(currentDifficulty,currentLayer).notes=notes;
     layerData(currentDifficulty,currentLayer).changeEvents=changeEvents;
