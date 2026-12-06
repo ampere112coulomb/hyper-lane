@@ -17,6 +17,14 @@ const filters=[{beat:0,kind:'BRIGHTNESS',strength:-60,duration:4,ramp:true,backg
 assert.equal(filterAt([{beat:1,kind:'MONO',strength:100,duration:4,ramp:false}],5),null);
 const simple=parseChart('BPM: 120\nDIFFICULTY: EASY\n1,1\n2-3,2').difficulties[0];const s=new Session(simple);s.press(1,.5);s.press(2,1);s.release(2,1.5);assert.equal(s.score,1000000);assert.equal(s.maxCombo,3);
 const auto=new Session(simple,true);auto.advance(2,new Set());assert.equal(auto.score,1000000);auto.press(1,2);assert.equal(auto.score,1000000);
+const longStarts=parseChart('BPM:120\nDIFFICULTY:MASTER\nLANES:4\n1H-2H,1\n3-4,1').difficulties[0];
+assert.equal(longStarts.notes[0].holdStart,true);assert.equal(longStarts.notes[0].holdEnd,true);assert.equal(longStarts.notes[1].holdStart,false);
+const longSession=new Session(longStarts);longSession.press(1,.45);assert.equal(longSession.notes[0].started,false);
+longSession.press(1,.5);assert.equal(longSession.notes[0].started,true);
+longSession.release(1,1);longSession.press(1,1.45);assert.equal(longSession.notes[1].started,true);
+const longPair=parseChart('BPM:120\nDIFFICULTY:MASTER\nLANES:4\n1,1\n1.125H-2H,1').difficulties[0];
+const longCohit=new Session(longPair);longCohit.press(1,.5625);
+assert.equal(longCohit.notes[0].done,true);assert.equal(longCohit.notes[1].started,true);
 const storage={value:null,getItem(){return this.value;},setItem(k,v){this.value=v;}};const p=new Profile(storage);p.data.name='Ampere';assert.equal(p.record('song','EASY',s),true);assert.equal(p.record('song','EASY',auto),false);assert.equal(new Profile(storage).data.name,'Ampere');const worse=new Session(simple);worse.advance(10,new Set());p.record('song','EASY',worse);assert.equal(new Profile(storage).data.scores['["song","EASY"]'].score,1000000);
 assert.equal(assetURL('曲名/music.ogg','https://example.com/play/song/a/'),'https://example.com/play/song/a/%E6%9B%B2%E5%90%8D/music.ogg');for(const bad of ['../x','https://evil.test/x','/x','a\\b'])assert.throws(()=>assetURL(bad,'https://example.com/play/song/a/'));
 console.log('PASS Android-aligned timing, fine BS pulse, note parsing, score, AUTO exclusion, filters, local profile and asset boundaries');

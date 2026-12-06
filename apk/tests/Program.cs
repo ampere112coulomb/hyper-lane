@@ -10,6 +10,20 @@ using HyperLane.Android;
  Console.WriteLine("Large Long/Damage parser, Hold endpoints, handoff, damage coverage and initial gimmicks: OK");
 }
 {
+    var chart=MobileChart.Parse("BPM:120\nDIFFICULTY:Master\nLEVEL:10\nLANES:4\n1H-2,1\n3-4,1\n");
+    var notes=chart.Difficulties[0].Notes;
+    if(!notes[0].HoldStart||notes[1].HoldStart)throw new Exception("Long start flags parsed incorrectly");
+    var session=new MobileSession(new MobileSong("hold-start.2d",".",chart),chart.Difficulties[0]);
+    session.Press(1,.45);
+    if(notes[0].Started||session.Counts.Sum()!=0)throw new Exception("Hold-start Long accepted an early tap");
+    session.Press(1,.5);
+    if(!notes[0].Started||session.Counts.Sum()!=1)throw new Exception("Hold-start Long did not start on time");
+    session.Release(1,1);
+    session.Press(1,1.45);
+    if(!notes[1].Started)throw new Exception("Ordinary Long early-tap behavior changed");
+    Console.WriteLine("Hold-start Long rejects early taps; ordinary Long remains unchanged: OK");
+}
+{
     var c=MobileChart.Parse("BPM:120\nDIFFICULTY:Master\nLEVEL:10\nLANES:4\n0,1\n0.0625H,1\n");
     var d=c.Difficulties[0];var s=new MobileSession(new MobileSong("cohit.2d",".",c),d);
     s.Press(1,.04);

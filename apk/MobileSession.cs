@@ -51,10 +51,11 @@ internal sealed class MobileSession
             if (note.StartSeconds > seconds + 0.12) break;
             if (note.Done || note.Started || lane < note.Lane || lane >= note.Lane + note.LaneSpan || note.Kind is 'D' or 'G') continue;
             double ms = (seconds - note.StartSeconds) * 1000;
-            if (note.Kind is 'H' or 'W' && (ms < 0 || ms > 60)) continue;
+            bool isHold = note.Kind is 'H' or 'W' || (note.Kind == 'L' && note.HoldStart);
+            if (isHold && (ms < 0 || ms > 60)) continue;
             if (Math.Abs(ms) < Math.Abs(delta)) { closest = note; delta = ms; }
             if (note.Kind is 'N' or 'M' && (tap is null || Math.Abs(ms) < Math.Abs((seconds-tap.StartSeconds)*1000))) tap=note;
-            if (note.Kind is 'H' or 'W' && (hold is null || Math.Abs(ms) < Math.Abs((seconds-hold.StartSeconds)*1000))) hold=note;
+            if (isHold && (hold is null || Math.Abs(ms) < Math.Abs((seconds-hold.StartSeconds)*1000))) hold=note;
         }
         if(tap is not null && hold is not null && (ReferenceEquals(closest,tap)||ReferenceEquals(closest,hold))) {
             if(tap.StartSeconds<=hold.StartSeconds){ApplyPress(tap,seconds,lane);ApplyPress(hold,seconds,lane);}
