@@ -429,6 +429,15 @@ function mobileApplyTestFilter(canvas,beat,background){
     mobileDrawGlitchFast(canvas,active[0].strength,testSongSeconds());
     return;
   }
+  if(active.length===1&&active[0].kind==='BRIGHTNESS'&&!(background?mobileTrailHistory[0]:mobileGpuTrail)){
+    if(!background&&mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
+    const g=canvas.getContext('2d'),strength=active[0].strength;
+    g.save();g.setTransform(1,0,0,1,0,0);
+    g.globalAlpha=Math.min(1,Math.abs(strength)/100);
+    g.fillStyle=strength>0?'#fff':'#000';g.fillRect(0,0,canvas.width,canvas.height);
+    g.restore();
+    return;
+  }
   if(!background&&active.length===1&&active[0].kind==='BLOOM'&&!mobileGpuTrail){
     if(mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
     mobileDrawBloomFast(canvas,active[0].strength);
