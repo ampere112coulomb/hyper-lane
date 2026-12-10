@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261204-lane-position"></script><script src="touch-guards.js"></script>
+<head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><script src="web-editor.js?v=20261210-parity"></script><script src="touch-guards.js"></script>
     <meta charset="UTF-8">
     <title>Hyper Lane Editor</title>
     <style>
@@ -114,6 +114,12 @@
         }
         #editor-canvas { display: block; background: #090d16; cursor: crosshair;
         }
+        #filter-lane-tab { display:none; position:absolute; inset:0; z-index:12; background:#080e1b; flex-direction:column; }
+        #filter-lane-tab.active { display:flex; }
+        #filter-lane-tab-header { height:42px; flex:0 0 42px; box-sizing:border-box; display:flex; align-items:center; gap:12px; padding:4px 12px; border-bottom:1px solid #275878; background:#101b2c; color:#d8efff; font-size:13px; }
+        #filter-lane-tab-header button { padding:5px 12px; border-color:#368ac0; }
+        #filter-lane-tab-body { flex:1; min-height:0; overflow:auto; }
+        #filter-lane-canvas { display:block; background:#090f1d; cursor:crosshair; }
         /* ミニマップ用キャンバスのスタイル */
         #minimap-canvas {
             display: block;
@@ -349,7 +355,7 @@
         #dialog-overlay { background:rgba(3,5,15,.78); }
         @media (prefers-reduced-motion:reduce) { button,.sidebar-section > summary { transition:none; } }
     </style>
-<link rel="stylesheet" href="mobile-editor.css?v=20261204-lane-position"></head>
+<link rel="stylesheet" href="mobile-editor.css?v=20261210-parity"></head>
 <body>
 
     <div id="main-container">
@@ -580,6 +586,10 @@
                 <canvas id="editor-canvas"></canvas>
                 <canvas id="minimap-canvas" width="40"></canvas>
             </div>
+            <div id="filter-lane-tab">
+                <div id="filter-lane-tab-header"><button type="button" onclick="closeFilterLaneTab()">← 譜面へ戻る</button><strong>FILTER</strong><span>右ドラッグ: 上下移動　クリック: 編集　Shift+クリック: 追加</span></div>
+                <div id="filter-lane-tab-body"><canvas id="filter-lane-canvas"></canvas></div>
+            </div>
         </div>
 
         <div id="right-panel">
@@ -769,6 +779,10 @@
                 <option value="SCANLINE">走査線</option>
                 <option value="MOSAIC">モザイク</option><option value="BRIGHTNESS">明るさ</option>
                 <option value="AFTERIMAGE">残像</option>
+                <option value="FPS">FPS（描画のみ）</option>
+                <option value="CHROMATIC">中心からの色収差</option>
+                <option value="FISHEYE">魚眼レンズ（＋で膨らむ）</option>
+                <option value="RADIAL_BLUR">中心から飛ぶブラー</option>
             </select>
             <label>適用先</label><select id="filter-target"><option value="ALL">画面全体</option><option value="BACKGROUND">背景のみ</option></select><label id="filter-strength-label">強度（0～100）</label>
             <input type="number" id="filter-strength" min="0" max="100" step="any" value="50">
@@ -1024,6 +1038,12 @@
         const SIG_LANE_GAP = 6;
         const SIG_LANE_WIDTH = 48;
         let effectLanePage = 0;
+        const FILTER_LANE_KINDS = ['GLITCH','MONO','INVERT','BLOOM','SCANLINE','MOSAIC','BRIGHTNESS','AFTERIMAGE','FPS','CHROMATIC','FISHEYE','RADIAL_BLUR'];
+        const FILTER_LANE_LABELS = ['GLCH','MONO','INV','BLOOM','SCAN','MOSAIC','BRIGHT','GHOST','FPS','RGB','FISH','RADIAL'];
+        const FILTER_LANE_COLOR = '#45b9ed';
+        const FILTER_LANE_START = 44, FILTER_LANE_WIDTH = 48, FILTER_LANE_GAP = 6, FILTER_LANE_PITCH = FILTER_LANE_WIDTH + FILTER_LANE_GAP;
+        let filterLaneTabOpen = false;
+        let filterLanePan = null;
         let BEAT_HEIGHT = 200; 
 
         // 音響関連
@@ -1301,8 +1321,8 @@
             if (type === 'NS') {const ns=parseNsSpec(rawValue);return `${ns.target},${ns.mode},${ns.duration}`;}
             if (type === 'FILTER') {
                 const parts=String(rawValue).split(',');
-                const kind=['GLITCH','MONO','INVERT','BLOOM','SCANLINE','MOSAIC','BRIGHTNESS','AFTERIMAGE'].includes(String(parts[0]).trim().toUpperCase())?String(parts[0]).trim().toUpperCase():'GLITCH';
-                const strength=Number.isFinite(parseFloat(parts[1]))?Math.max(kind==='BRIGHTNESS'?-100:0,Math.min(100,parseFloat(parts[1]))):0;
+                const kind=FILTER_LANE_KINDS.includes(String(parts[0]).trim().toUpperCase())?String(parts[0]).trim().toUpperCase():'GLITCH';
+                const strength=Number.isFinite(Number(parts[1]))?Math.max(kind==='BRIGHTNESS'||kind==='FISHEYE'?-100:0,kind==='FPS'?Number(parts[1]):Math.min(100,Number(parts[1]))):0;
                 const duration=Number.isFinite(parseFloat(parts[2]))?Math.max(0,parseFloat(parts[2])):0;
                 const mode=String(parts[3]||'INSTANT').trim().toUpperCase()==='RAMP'?'RAMP':'INSTANT';
                 return `${kind},${strength},${duration},${mode},${parts[4]==='BACKGROUND'?'BACKGROUND':'ALL'}`;
@@ -1323,10 +1343,75 @@
             // Only the transition block is editable. A maintained effect is
             // not a block and must leave empty lane positions free for additions.
             if(event.type==='FILTER'&&parts[3]==='RAMP'){
-                const next=changeEvents.filter(e=>(e.type==='FILTER'||e.type==='GLITCH')&&e.beat>event.beat).sort((a,b)=>a.beat-b.beat)[0];
+                const next=filterLaneEvents().filter(e=>e.beat>event.beat&&filterEventKind(e)===filterEventKind(event)&&filterEventTarget(e)===filterEventTarget(event)).sort((a,b)=>a.beat-b.beat)[0];
                 return Math.min(event.beat+duration,next?next.beat:Infinity);
             }
             return event.beat+duration;
+        }
+        function filterLaneEvents(){return layerData(currentDifficulty,1).changeEvents.filter(e=>e.type==='FILTER'||e.type==='GLITCH')}
+        function filterEventKind(event){return event.type==='GLITCH'?'GLITCH':String(event.val).split(',')[0].trim().toUpperCase()}
+        function filterEventTarget(event){return event.type==='FILTER'&&String(event.val).split(',')[4]==='BACKGROUND'?'BACKGROUND':'ALL'}
+        function openFilterLaneTab(){filterLaneTabOpen=true;document.getElementById('filter-lane-tab').classList.add('active');resizeFilterLaneTab()}
+        function closeFilterLaneTab(){filterLaneTabOpen=false;filterLanePan=null;document.getElementById('filter-lane-tab').classList.remove('active')}
+        function resizeFilterLaneTab(){const tab=document.getElementById('filter-lane-canvas');tab.width=FILTER_LANE_START+FILTER_LANE_KINDS.length*FILTER_LANE_PITCH-FILTER_LANE_GAP;tab.height=Math.max(1,container.clientHeight-42)}
+        function filterBeatToY(beat){const tab=document.getElementById('filter-lane-canvas');return tab.height-60-(getEditorScrollPos(beat)-getEditorScrollPos(viewBeat))*BEAT_HEIGHT}
+        function filterYToBeat(y){const tab=document.getElementById('filter-lane-canvas');return yToBeat(y+canvas.height-tab.height)}
+        function drawFilterLaneTab(){
+            if(!filterLaneTabOpen)return;
+            const tab=document.getElementById('filter-lane-canvas'),c=tab.getContext('2d'),events=filterLaneEvents();
+            c.clearRect(0,0,tab.width,tab.height);c.fillStyle='#090f1d';c.fillRect(0,0,tab.width,tab.height);
+            for(let i=0;i<FILTER_LANE_KINDS.length;i++){
+                const x=FILTER_LANE_START+i*FILTER_LANE_PITCH;
+                c.fillStyle='#0c1b2e';c.fillRect(x,0,FILTER_LANE_WIDTH,tab.height);
+                c.strokeStyle='#287aaa';c.lineWidth=1;c.strokeRect(x+.5,.5,FILTER_LANE_WIDTH-1,tab.height);
+            }
+            const low=Math.max(0,Math.floor(filterYToBeat(tab.height))),high=Math.min(10000,Math.ceil(filterYToBeat(0)));
+            for(let tick=low*4;tick<=high*4;tick++){
+                const beat=tick/4,y=filterBeatToY(beat);
+                c.strokeStyle=tick%16===0?'#6494b4':tick%4===0?'#3b617d':'#203951';c.lineWidth=1;c.beginPath();
+                for(let i=0;i<FILTER_LANE_KINDS.length;i++){const x=FILTER_LANE_START+i*FILTER_LANE_PITCH;c.moveTo(x+1,y+.5);c.lineTo(x+FILTER_LANE_WIDTH-1,y+.5)}
+                c.stroke();
+                if(tick%4===0){c.fillStyle='#9db9d0';c.font='11px Arial';c.textAlign='right';c.fillText(String(beat),FILTER_LANE_START-6,y-3)}
+            }
+            for(const event of events){
+                const kind=filterEventKind(event),index=FILTER_LANE_KINDS.indexOf(kind);if(index<0)continue;
+                const background=filterEventTarget(event)==='BACKGROUND',x=FILTER_LANE_START+index*FILTER_LANE_PITCH,width=FILTER_LANE_WIDTH-6;
+                const y=filterBeatToY(event.beat),end=filterBeatToY(filterVisualEndBeat(event)),top=Math.min(y,end),height=Math.max(12,Math.abs(y-end));
+                if(top>tab.height||top+height<43)continue;
+                c.fillStyle=FILTER_LANE_COLOR;c.globalAlpha=.7;c.fillRect(x+3,top,width,height);c.globalAlpha=1;
+                c.strokeStyle=selectedEffectEvents.includes(event)?'#fff':FILTER_LANE_COLOR;c.lineWidth=selectedEffectEvents.includes(event)?2:1;c.strokeRect(x+3,top,width,height);
+                c.fillStyle='#101421';c.font='bold 10px Arial';c.textAlign='center';
+                const strength=String(event.val).split(',')[event.type==='GLITCH'?0:1];c.fillText(background?`${strength} B`:strength,x+3+width/2,top+11);
+            }
+            c.fillStyle='#101b2c';c.fillRect(0,0,tab.width,43);c.strokeStyle='#3f7da5';c.beginPath();c.moveTo(0,42.5);c.lineTo(tab.width,42.5);c.stroke();
+            for(let i=0;i<FILTER_LANE_KINDS.length;i++){
+                const x=FILTER_LANE_START+i*FILTER_LANE_PITCH;c.fillStyle='#8bd8fc';c.textAlign='center';c.font=FILTER_LANE_LABELS[i].length>5?'bold 8px Arial':'bold 9px Arial';c.fillText(FILTER_LANE_LABELS[i],x+FILTER_LANE_WIDTH/2,25);
+            }
+        }
+        function openFilterGimmickDialog(beat,kind='GLITCH',target='ALL'){
+            activeDialogBeat=beat;editingCameraEvent=null;
+            document.getElementById('dialog-beat-disp').textContent=beat.toFixed(2);
+            document.getElementById('gimmick-dialog-title').textContent='画面フィルターの追加';
+            document.getElementById('dialog-type').value='FILTER';
+            document.getElementById('filter-kind').value=kind;
+            document.getElementById('filter-target').value=target;
+            document.getElementById('filter-strength').value=kind==='FPS'?'60':'50';
+            document.getElementById('filter-mode').value='INSTANT';
+            document.getElementById('filter-duration').value='4';
+            updateGimmickDialogFields();
+            document.getElementById('dialog-overlay').style.display='block';
+            document.getElementById('gimmick-dialog').style.display='flex';
+        }
+        function handleFilterLaneClick(e){
+            if(e.button===2){e.preventDefault();filterLanePan={lastY:e.clientY};}
+            const tab=document.getElementById('filter-lane-canvas'),rect=tab.getBoundingClientRect(),x=(e.clientX-rect.left)*tab.width/rect.width,y=(e.clientY-rect.top)*tab.height/rect.height;
+            if(x<FILTER_LANE_START||y<43)return;
+            const index=Math.floor((x-FILTER_LANE_START)/FILTER_LANE_PITCH);if(index<0||index>=FILTER_LANE_KINDS.length||(x-FILTER_LANE_START)%FILTER_LANE_PITCH>=FILTER_LANE_WIDTH)return;
+            const kind=FILTER_LANE_KINDS[index];
+            const matches=filterLaneEvents().slice().reverse().filter(event=>filterEventKind(event)===kind&&y>=Math.min(filterBeatToY(event.beat),filterBeatToY(filterVisualEndBeat(event)))-2&&y<=Math.max(filterBeatToY(event.beat),filterBeatToY(filterVisualEndBeat(event)))+12);
+            const hit=e.shiftKey?null:matches[e.button===2&&matches.includes(selectedCameraEvent)?(matches.indexOf(selectedCameraEvent)+1)%matches.length:matches.indexOf(selectedCameraEvent)>=0?matches.indexOf(selectedCameraEvent):0];
+            if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];selectedNotes=[];updateSelection();if(e.button===0)openSelectedEffectEditor();return;}
+            if(e.button===0)openFilterGimmickDialog(getSnappedBeat(filterYToBeat(y)),kind,'ALL');
         }
         function laneOpacityNumber(value, fallback = 100) {
             const n = parseFloat(value);
@@ -1744,6 +1829,24 @@
             window.addEventListener('resize', resizeCanvas);
             if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeCanvas).observe(document.getElementById('playback-bar'));
             canvas.addEventListener('mousedown', handleMouseDown);
+            const filterCanvas=document.getElementById('filter-lane-canvas');
+            filterCanvas.addEventListener('mousedown',handleFilterLaneClick);
+            filterCanvas.addEventListener('contextmenu',e=>e.preventDefault());
+            window.addEventListener('mousemove',e=>{
+                if(!filterLanePan||!filterLaneTabOpen)return;
+                const deltaY=e.clientY-filterLanePan.lastY;filterLanePan.lastY=e.clientY;
+                if(isPlaying)return;
+                viewBeat=Math.max(0,viewBeat+deltaY/BEAT_HEIGHT);
+                document.getElementById('current-beat-disp').textContent=viewBeat.toFixed(2);
+            });
+            window.addEventListener('mouseup',e=>{if(e.button===2)filterLanePan=null});
+            window.addEventListener('blur',()=>{filterLanePan=null});
+            document.getElementById('filter-lane-tab-body').addEventListener('wheel',e=>{
+                if(!filterLaneTabOpen)return;
+                e.preventDefault();
+                if(e.ctrlKey)BEAT_HEIGHT=Math.max(12,Math.min(800,BEAT_HEIGHT*(e.deltaY>0?.9:1.1)));
+                else if(!isPlaying)viewBeat=Math.max(0,viewBeat+e.deltaY*.005);
+            },{passive:false});
             canvas.addEventListener('mousemove', handleMouseMove);
             window.addEventListener('mouseup', handleMouseUp);
             
@@ -1880,6 +1983,7 @@
                 // メイン譜面とプレビューはディスプレイ同期のまま描画する。
                 // 全譜面を走査する重いミニマップだけ更新頻度を分離する。
                 draw();
+                drawFilterLaneTab();
                 drawGame();
                 if (frameTime - lastMinimapDraw >= 200) {
                     drawMinimap();
@@ -2198,6 +2302,7 @@
             canvas.width = START_X + LANE_WIDTH * TOTAL_LANES + CAMERA_LANE_GAP + CAMERA_LANE_WIDTH + BS_LANE_GAP + BS_LANE_WIDTH + BPM_LANE_GAP + BPM_LANE_WIDTH + SIG_LANE_GAP + SIG_LANE_WIDTH;
             canvas.height = container.clientHeight; 
             minimapCanvas.height = container.clientHeight; 
+            resizeFilterLaneTab();
         }
 
         function setNoteType(type) {
@@ -3022,20 +3127,7 @@
             }
             if (effectLanePage === 1 && mouseX >= sigLaneX && mouseX <= sigLaneX + SIG_LANE_WIDTH) {
                 if(currentLayer!==1) { alert('FILTERはレイヤー1でのみ設定できます。'); return; }
-                const hit = findEffectEventAt(mouseX, mouseY);
-                if (hit) { selectedCameraEvent=hit; selectedEffectEvents=[hit]; updateSelection(); openSelectedEffectEditor(); return; }
-                activeDialogBeat=snappedBeat; editingCameraEvent=null;
-                document.getElementById('dialog-beat-disp').textContent=snappedBeat.toFixed(2);
-                document.getElementById('gimmick-dialog-title').textContent='画面フィルターの追加';
-                document.getElementById('dialog-type').value='FILTER';
-                document.getElementById('filter-target').value='ALL';
-                document.getElementById('filter-kind').value='GLITCH';
-                document.getElementById('filter-strength').value='50';
-                document.getElementById('filter-mode').value='INSTANT';
-                document.getElementById('filter-duration').value='4';
-                updateGimmickDialogFields();
-                document.getElementById('dialog-overlay').style.display='block';
-                document.getElementById('gimmick-dialog').style.display='flex';
+                openFilterLaneTab();
                 return;
             }
             if (effectLanePage === 1 && mouseX > bsLaneX + BS_LANE_WIDTH) return;
@@ -3378,8 +3470,7 @@
             recordUndo();
             targets.forEach(n => { n.type = type; });
             updateSelection();
-            draw();
-            drawGame();
+            draw(); drawGame();
         }
 
         function clearSsFromSelected() {
@@ -3645,17 +3736,20 @@
 
         function updateFilterKind() {
             const kind=document.getElementById('filter-kind').value;
-            const bright=kind==='BRIGHTNESS';
-            const input=document.getElementById('filter-strength');input.min=bright?-100:0;
-            if(!bright&&parseFloat(input.value)<0)input.value=0;
-            document.getElementById('filter-strength-label').textContent=bright?'明るさ（−100～100、0：通常）':kind==='AFTERIMAGE'?'強度（0～100、100：1秒で消える）':'強度（0～100）';
+            const bright=kind==='BRIGHTNESS',fisheye=kind==='FISHEYE',fps=kind==='FPS';
+            const input=document.getElementById('filter-strength');input.min=bright||fisheye?-100:0;
+            if(fps)input.removeAttribute('max');else input.max=100;
+            if(!bright&&!fisheye&&parseFloat(input.value)<0)input.value=0;
+            const target=document.getElementById('filter-target');if(fps)target.value='ALL';target.disabled=fps;
+            document.getElementById('filter-strength-label').textContent=fps?'描画FPS（0：画面停止、上限はプレイヤー設定）':bright?'明るさ（−100～100、0：通常）':fisheye?'魚眼（−100～100、＋で膨らむ）':kind==='AFTERIMAGE'?'強度（0～100、100：1秒で消える）':'強度（0～100）';
         }
         function updateFilterModeHint() {
             updateFilterKind();
             const ramp=document.getElementById('filter-mode').value==='RAMP';
             document.getElementById('filter-duration-label').textContent=ramp?'目標強度に達するまでの拍数（上限なし）':'継続拍数（上限なし）';
-            const trail=document.getElementById('filter-kind').value==='AFTERIMAGE'?'各残像は強度÷100秒かけて消えます。イベント終了後も残像だけ自然に消えます。':'';
-            document.getElementById('filter-duration-hint').textContent=trail+(ramp?'現在の強度から目標値へ変化し、到達後は次のFILTER設定まで維持します。':'指定拍数が過ぎると自動で消えます。0拍は即終了します。');
+            const kind=document.getElementById('filter-kind').value;
+            const trail=kind==='AFTERIMAGE'?'各残像は強度÷100秒かけて消えます。イベント終了後も残像だけ自然に消えます。':'';
+            document.getElementById('filter-duration-hint').textContent=kind==='FPS'?'音楽と判定時間は進みます。0なら画面だけ停止します。'+(ramp?'指定拍数で目標FPSへ変化し、次のFPS設定まで維持します。':'指定拍数が過ぎると通常のFPSに戻ります。'):trail+(ramp?'現在の強度から目標値へ変化し、到達後は次のFILTER設定まで維持します。':'指定拍数が過ぎると自動で消えます。0拍は即終了します。');
         }
 
         function cameraDialogValue() {
@@ -3726,9 +3820,11 @@
                 closeGimmickDialog();
                 return;
             }
-            const exist = changeEvents.find(e => e.type === type && Math.abs(e.beat - activeDialogBeat) < 0.01 && (type!=='LANE_VIS'||String(e.val).includes(';')===String(val).includes(';')));
+            const exist = changeEvents.find(e => Math.abs(e.beat - activeDialogBeat) < 0.01 && (type==='FILTER'
+                ? (e.type==='FILTER'||e.type==='GLITCH')&&filterEventKind(e)===String(val).split(',')[0]&&filterEventTarget(e)===(String(val).split(',')[4]==='BACKGROUND'?'BACKGROUND':'ALL')
+                : e.type===type && (type!=='LANE_VIS'||String(e.val).includes(';')===String(val).includes(';'))));
             recordUndo();
-            if(exist){exist.val=val;exist.easing=easing}else changeEvents.push({ beat: activeDialogBeat, type: type, val: val, easing });
+            if(exist){exist.type=type;exist.val=val;exist.easing=easing}else changeEvents.push({ beat: activeDialogBeat, type: type, val: val, easing });
             updateGimmickList(); closeGimmickDialog();
         }
 
@@ -4030,9 +4126,9 @@
                     const kind=legacy?'GLITCH':parts[0],strength=parts[legacy?0:1];
                     const duration=Math.max(0,parseFloat(parts[legacy?1:2])||0);
                     const ramp=!legacy&&parts[3]==='RAMP';
-                    const nextBeat=filterEvents[index+1]?.beat??(maxRenderBeat+1);
+                    const nextBeat=filterEvents.slice(index+1).find(next=>filterEventKind(next)===filterEventKind(e)&&filterEventTarget(next)===filterEventTarget(e))?.beat??(maxRenderBeat+1);
                     if((ramp?nextBeat:e.beat+duration)<minRenderBeat-1||e.beat>maxRenderBeat+1)return;
-                    const color=kind==='MONO'?'150,165,180':kind==='INVERT'?'240,190,80':kind==='BLOOM'?'255,225,130':kind==='SCANLINE'?'80,195,220':kind==='MOSAIC'?'120,210,175':'244,90,175';
+                    const color='244,90,175';
                     const transitionEnd=ramp?Math.min(e.beat+duration,nextBeat):e.beat+duration;
                     const y=beatToY(e.beat),end=beatToY(transitionEnd),top=Math.min(y,end),boxHeight=Math.max(14,Math.abs(y-end));
                     const visibleTop=Math.max(0,top),visibleBottom=Math.min(canvas.height,top+boxHeight);
@@ -4647,7 +4743,7 @@
             active:false, auto:false, speed:1.6, anchorBeat:0, startBeat:0, startSeconds:0, clockAt:0,
             source:null, frame:0, states:new Map(), held:new Set(), combo:0, judge:'', judgeUntil:0,
             keys:[], speedMenu:false, finished:false, guideIndex:[], noteIndex:[], measureIndex:[],
-            bpmEvents:[], bsEvents:[], cameraEvents:[], timing:new Map()
+            bpmEvents:[], bsEvents:[], cameraEvents:[], fpsEvents:[], lastRenderedAt:null, timing:new Map()
         };
         const testLargeTexture = document.createElement('canvas');
         testLargeTexture.width = 384;
@@ -4779,6 +4875,7 @@
             testPlay.bpmEvents=sorted('BPM');
             testPlay.bsEvents=sorted('BS');
             testPlay.nsEvents=sorted('NS');
+            testPlay.fpsEvents=sorted('FILTER').filter(event=>String(event.val).split(',')[0].trim().toUpperCase()==='FPS');
             testPlay.judgementLineEvents=sorted('JUDGE_LINE').map(event=>({...event,spec:parseJudgementLineSpec(event.val)}));
             testPlay.lanePositionEvents=sorted('LANE_POS').map(event=>({...event,spec:parseLanePositionSpec(event.val)}));
             testPlay.nsScrollSegments=buildNoteSpeedSegments(testPlay.nsEvents);
@@ -4857,7 +4954,7 @@
             else source.start(audioCtx.currentTime-audioStartSeconds,0);
             source.onended=()=>{testPlay.source=null;};
             document.getElementById('test-play-overlay').classList.add('active');
-            resizeTestPlay();cancelAnimationFrame(testPlay.frame);testPlay.frame=requestAnimationFrame(testPlayLoop);
+            resizeTestPlay();testPlay.lastRenderedAt=null;cancelAnimationFrame(testPlay.frame);testPlay.frame=requestAnimationFrame(testPlayLoop);
         }
         function exitTestPlay() {
             stopTestAudio();cancelAnimationFrame(testPlay.frame);testPlay.active=false;testPlay.speedMenu=false;
@@ -4868,7 +4965,7 @@
             testPlay.speedMenu=!testPlay.speedMenu;
             document.getElementById('test-speed-panel').classList.toggle('open',testPlay.speedMenu);
         }
-        function resizeTestPlay(){const c=document.getElementById('test-play-canvas'),d=devicePixelRatio||1;c.width=Math.max(1,Math.round(innerWidth*d));c.height=Math.max(1,Math.round(innerHeight*d));}
+        function resizeTestPlay(){const c=document.getElementById('test-play-canvas'),d=devicePixelRatio||1;c.width=Math.max(1,Math.round(innerWidth*d));c.height=Math.max(1,Math.round(innerHeight*d));testPlay.lastRenderedAt=null;}
 
         function visibilityAtBeat(type, beat) {
             let from=1,to=1,start=0,duration=0,easing=null;
@@ -4936,7 +5033,7 @@
             const now=testSongSeconds();let best=null,bestMs=999;
             if(chartOffsetSeconds()>0&&now<chartOffsetSeconds())return;
             for(const note of testPlay.playNotes){const state=testStateFor(note);if(!testNoteEligible(note)||state.done||state.started||lane<note.lane||lane>=note.lane+largeNoteSpan(note)||note.type==='damage'||note.type==='guide'||note.type==='laneOpacity')continue;
-                const ms=(now-testPlay.timing.get(note).start)*1000;if((note.type==='hold'||note.type==='largeHold')&&(ms<0||ms>60))continue;if(Math.abs(ms)<Math.abs(bestMs)&&Math.abs(ms)<=120){best={note,state};bestMs=ms;}}
+                const ms=(now-testPlay.timing.get(note).start)*1000;if((note.type==='hold'||note.type==='largeHold'||(note.type==='long'&&note.holdStart))&&(ms<0||ms>60))continue;if(Math.abs(ms)<Math.abs(bestMs)&&Math.abs(ms)<=120){best={note,state};bestMs=ms;}}
             if(!best)return;const j=testJudgeIndex(bestMs);if(j<0)return;best.state.started=true;if(best.note.type!=='long')best.state.done=true;testRegisterJudge(j);testPlaySE();
         }
         function releaseTestLane(lane) {
@@ -4948,6 +5045,7 @@
         function drawTestPlay(beat) {
             const canvas=document.getElementById('test-play-canvas'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
             g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,h);g.fillStyle='#02050a';g.fillRect(0,0,w,h);
+            window.testPlayDrawBackground?.(canvas,beat);
             window.testPlayFilterBackground?.(canvas,beat);
             const eye=cameraAtPreviewBeat(beat),target={x:0,y:laneFoldCenterY(laneFoldAtBeat(beat)),z:5},norm=v=>{const l=Math.hypot(v.x,v.y,v.z)||1;return{x:v.x/l,y:v.y/l,z:v.z/l};};
             const f=eye.advanced?norm({x:Math.cos(eye.rx*Math.PI/180)*Math.sin(eye.ry*Math.PI/180),y:Math.sin(eye.rx*Math.PI/180),z:Math.cos(eye.rx*Math.PI/180)*Math.cos(eye.ry*Math.PI/180)}):norm({x:-eye.x,y:-eye.y,z:5-eye.z});
@@ -4980,10 +5078,12 @@
                 }
                 return true;
             };
+            const skinTexture=(name,l,r,nz,fz)=>{const texture=window.testPlaySkinTexture?.(name);return texture?largeTexture(l,r,nz,fz,texture):false;};
             const line3d=(a,b,color,width)=>{let da=depthOf(a),db=depthOf(b);if(da<=nearDepth&&db<=nearDepth)return;if(da<=nearDepth)a=intersect(a,b);else if(db<=nearDepth)b=intersect(b,a);const pa=project(a),pb=project(b);if(!pa||!pb)return;g.beginPath();g.moveTo(pa.x,pa.y);g.lineTo(pb.x,pb.y);g.strokeStyle=color;g.lineWidth=width;g.stroke();};
             const half=1.15,near=-12,far=52,noteFar=45,lw=2.3/TOTAL_LANES,scroll=getTestPlayScrollPos(beat),nsMultiplier=getTestPlayNsMultiplierAt(beat),zOf=b=>(getTestPlayScrollPos(b)-scroll)*testPlay.speed*10;
             const songSeconds=testSongSeconds(),chartWaiting=chartOffsetSeconds()>0&&songSeconds<chartOffsetSeconds();
             const fold=laneFoldAtBeat(beat),lanePoly=(ps,fill)=>drawFoldedQuad(ps,fold,vertices=>poly(vertices,fill),1-.9*Math.abs(fold)/100,laneOffsets);
+            window.testPlayDrawConstellations?.({g,project,beat,scroll,speed:testPlay.speed,visibility:visibilityAtBeat('STAGE_VIS',beat)});
             window.drawMobileSideLights?.(poly,scroll,testPlay.speed,nsMultiplier);
             const judgementPositions=judgementLinePositionsAt(beat,testPlay.judgementLineEvents||[]);
             const depthAtFraction=(fraction,lane)=>{
@@ -5047,8 +5147,8 @@
             }
             segments.sort((a,b)=>(b.record.scrollStart-b.record.currentScroll)*b.record.nsMultiplier-(a.record.scrollStart-a.record.currentScroll)*a.record.nsMultiplier);
             for(const segment of segments){const {record,lane,span,offset}=segment,n=record.note;const state=testStateFor(n);if(state.done&&!state.missed)continue;const ss=Number.isFinite(+n.ss)?Math.sign(+n.ss||1)*Math.max(.01,Math.min(1000,Math.abs(+n.ss))):1;let z=(record.scrollStart-record.currentScroll)*unit*record.nsMultiplier*ss+offset,end=(record.scrollEnd-record.currentScroll)*unit*record.nsMultiplier*ss+offset,l=half-(lane+span-1)*lw,r=half-(lane-1)*lw;
-                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;lanePoly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar)lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
-                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?'#ba85ff':n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
+                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;lanePoly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else if(!skinTexture('longBody',l+.009,r-.009,nz,fz))lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar&&!skinTexture(n.holdEnd?'holdEnd':'longEnd',l+.015,r-.015,end-.14,end+.14))lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
+                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?(n.holdStart?'#ffd700':'#ba85ff'):n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');const skin=n.type==='large'?'large':n.type==='largeHold'||n.type==='hold'?'hold':n.type==='damage'?'damage':n.type==='long'?(n.holdStart?'hold':'longStart'):n.lane%2===0?'normalBlue':'normalWhite';if(!n.color&&skinTexture(skin,l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
             g.globalAlpha=trackVisibility;
             for(let lane=1;lane<=TOTAL_LANES;lane++){
                 g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);
@@ -5061,7 +5161,31 @@
             g.textAlign='left';g.font=`${13*scale}px monospace`;g.fillStyle='#dbeafe';g.fillText(`F3 AUTO: ${testPlay.auto?'ON':'OFF'}   SPEED ${testPlay.speed.toFixed(2)}`,18*scale,54*scale);
             g.globalAlpha=1;
         }
-        function testPlayLoop(){if(!testPlay.active)return;if(testSongSeconds()>=testPlay.endSeconds+0.2){exitTestPlay();return;}const beat=testCurrentBeat();updateTestJudgements(beat);drawTestPlay(beat);testPlay.frame=requestAnimationFrame(testPlayLoop);}
+        function testPlayFpsAt(beat){
+            let active=null,start=Infinity,current=Infinity;
+            const value=(event,from,at)=>{
+                const parts=String(event.val).split(','),target=Math.max(0,Number(parts[1])||0),duration=Math.max(0,Number(parts[2])||0);
+                if(parts[3]!=='RAMP')return at<event.beat+duration?target:Infinity;
+                if(duration<=0)return target;
+                const t=Math.max(0,Math.min(1,(at-event.beat)/duration));
+                const progress=event.easing?easingAt(event.easing,t):t;
+                return (Number.isFinite(from)?from:120)*(1-progress)+target*progress;
+            };
+            for(const event of testPlay.fpsEvents){
+                if(event.beat>beat)break;
+                if(active)current=value(active,start,event.beat);
+                start=current;active=event;
+            }
+            return active?value(active,start,beat):Infinity;
+        }
+        function testPlayLoop(){
+            if(!testPlay.active)return;
+            if(testSongSeconds()>=testPlay.endSeconds+0.2){exitTestPlay();return;}
+            const beat=testCurrentBeat();updateTestJudgements(beat);
+            const now=performance.now(),fps=testPlayFpsAt(beat);
+            if(testPlay.lastRenderedAt===null||(fps>0&&(fps===Infinity||now-testPlay.lastRenderedAt>=1000/fps))){drawTestPlay(beat);testPlay.lastRenderedAt=now;}
+            testPlay.frame=requestAnimationFrame(testPlayLoop);
+        }
 
         document.getElementById('test-speed-range').addEventListener('input',e=>setPreviewNoteSpeed(e.target.value));
         window.addEventListener('resize',()=>{if(testPlay.active)resizeTestPlay();});
@@ -5223,5 +5347,5 @@
             // Web: no automatic backup restore.
         };
     </script>
-<script src="mobile-editor.js?v=20261204-lane-position"></script></body>
+<script src="mobile-editor.js?v=20261210-parity"></script></body>
 </html>

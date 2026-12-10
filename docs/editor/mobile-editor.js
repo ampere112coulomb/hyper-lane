@@ -195,17 +195,29 @@ function mobileFilterAt(events,beat){
   if(!active)return null;
   const value=strength(active,from,beat);return value!==0?{...active,strength:value}:null;
 }
+function mobileActiveFilters(events,beat,background){
+  const groups=new Map();
+  for(const event of events){
+    if(event.background!==background||event.kind==='FPS')continue;
+    if(!groups.has(event.kind))groups.set(event.kind,[]);
+    groups.get(event.kind).push(event);
+  }
+  return [...groups.values()].map(group=>mobileFilterAt(group,beat)).filter(Boolean).sort((a,b)=>a.beat-b.beat);
+}
 function mobileFilterEvents(){
   return layerData(currentDifficulty,1).changeEvents.filter(e=>e.type==='FILTER'||e.type==='GLITCH').map(e=>{
     const legacy=e.type==='GLITCH',p=String(e.val).split(',').map(x=>x.trim().toUpperCase());
     const kind=legacy?'GLITCH':p[0],value=Number(p[legacy?0:1])||0;
-    return{beat:e.beat,kind,strength:Math.max(kind==='BRIGHTNESS'?-100:0,Math.min(100,value)),duration:legacy&&p.length<2?Infinity:Math.max(0,Number(p[legacy?1:2])||0),ramp:!legacy&&p[3]==='RAMP',background:!legacy&&p[4]==='BACKGROUND'};
+    return{beat:e.beat,kind,strength:Math.max(kind==='BRIGHTNESS'||kind==='FISHEYE'?-100:0,kind==='FPS'?value:Math.min(100,value)),duration:legacy&&p.length<2?Infinity:Math.max(0,Number(p[legacy?1:2])||0),ramp:!legacy&&p[3]==='RAMP',background:!legacy&&p[4]==='BACKGROUND'};
   }).sort((a,b)=>a.beat-b.beat);
 }
 const mobileFilterStartTest=startTestPlay;
-startTestPlay=(...args)=>{testPlay.filterEvents=mobileFilterEvents();return mobileFilterStartTest(...args);};
+startTestPlay=(...args)=>{mobileTrailHistory=[null,null];testPlay.filterEvents=mobileFilterEvents();return mobileFilterStartTest(...args);};
+const mobileFilterExitTest=exitTestPlay;
+exitTestPlay=(...args)=>{mobileTrailHistory=[null,null];return mobileFilterExitTest(...args);};
 window.testPlayFilterBackground=(canvas,beat)=>mobileApplyTestFilter(canvas,beat,true);
 let mobileFilterGpu=null,mobileFilterGpuFailed=false;
+let mobileTrailHistory=[null,null];
 function mobileCreateFilterGpu(){
   const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
   if(!gl)throw new Error('WebGL unavailable');
@@ -224,6 +236,9 @@ function mobileCreateFilterGpu(){
       else if(mode==6){vec2 s=texel*(1.+amount*79.);c=at((floor(p/s)+.5)*s);}
       else if(mode==7){if(mod(floor(p.y/texel.y),4.)<2.)c=mix(c,vec3(0.,8./255.,18./255.),amount*210./255.);}
       else if(mode==8){float tick=floor(time*30.),band=floor(p.y*(32.+amount*280.)),r=rnd(band+tick*917.);float shift=(rnd(band*2.+tick*43.)-.5)*amount*.8*step(r,.2+amount*.8);vec2 q=vec2(fract(p.x+shift),p.y);float rgb=amount*.018;c=vec3(at(q+vec2(rgb,0.)).r,at(q).g,at(q-vec2(rgb,0.)).b);c=mix(c,c.brg,step(.7,r)*amount);c=mix(c,vec3(rnd(band+tick),rnd(band+2.+tick),rnd(band+4.+tick)),step(.88,r)*amount);}
+      else if(mode==11){vec2 d=(p-vec2(.5))*dot(p-vec2(.5),p-vec2(.5))*4.*amount*.008;c=vec3(at(p+d).r,c.g,at(p-d).b);}
+      else if(mode==12){float aspect=texel.y/texel.x;vec2 q=(p-vec2(.5))*2.;q.x*=aspect;float k=amount>=0.?amount*.12:amount*.08;vec2 src=q/max(.2,1.+k*dot(q,q));src.x/=aspect;c=at(src*.5+.5);}
+      else if(mode==13){vec2 ray=p-vec2(.5);vec3 sum=vec3(0.);for(int i=0;i<12;i++){float t=float(i)/11.;sum+=at(vec2(.5)+ray*(1.-t*amount*.04));}c=sum/12.;}
       gl_FragColor=vec4(c,1.);
     }`));
   gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
@@ -232,20 +247,108 @@ function mobileCreateFilterGpu(){
   const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   return{surface,gl,program,texture};
 }
+function mobileApplyAfterimage(canvas,strength,background){
+  const index=background?0:1,now=testSongSeconds(),w=canvas.width,h=canvas.height;
+  if(!Number.isFinite(now)||w<2||h<2){mobileTrailHistory[index]=null;return;}
+  let history=mobileTrailHistory[index];
+  if(history&&(history.width!==w||history.height!==h||now<history.lastTime-.03||now-history.lastTime>2))history=mobileTrailHistory[index]=null;
+  if(strength>0){
+    history??={width:w,height:h,slots:Array(6).fill(null),next:0,lastCapture:-Infinity,lastTime:now,lifetime:.01};
+    history.lifetime=Math.max(.01,Math.min(1,strength/100));
+    const interval=Math.max(.03,history.lifetime/6);
+    if(now-history.lastCapture>=interval){
+      const snapshot=document.createElement('canvas');snapshot.width=w;snapshot.height=h;
+      snapshot.getContext('2d').drawImage(canvas,0,0);
+      history.slots[history.next]={canvas:snapshot,time:now};
+      history.next=(history.next+1)%history.slots.length;
+      history.lastCapture=now;
+    }
+    mobileTrailHistory[index]=history;
+  }
+  if(!history)return;
+  const g=canvas.getContext('2d');let visible=false;
+  g.save();g.setTransform(1,0,0,1,0,0);
+  for(let order=0;order<history.slots.length;order++){
+    const slot=history.slots[(history.next+order)%history.slots.length];if(!slot)continue;
+    const age=now-slot.time;if(age<0||age>=history.lifetime)continue;
+    visible=true;if(age<.01)continue;
+    g.globalAlpha=.24*(1-age/history.lifetime);g.drawImage(slot.canvas,0,0,w,h);
+  }
+  g.restore();history.lastTime=now;
+  if(strength<=0&&!visible)mobileTrailHistory[index]=null;
+}
 function mobileApplyTestFilter(canvas,beat,background){
-  const filter=mobileFilterAt(testPlay.filterEvents||[],beat);
-  if(!filter||filter.background!==background)return;
+  const active=mobileActiveFilters(testPlay.filterEvents||[],beat,background);
+  const afterimage=active.find(filter=>filter.kind==='AFTERIMAGE');
+  if(!active.length&&!mobileTrailHistory[background?0:1])return;
   const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
   try{
-    if(filter.kind==='BRIGHTNESS'){g.fillStyle=filter.strength>0?'white':'black';g.globalAlpha=Math.abs(filter.strength)/100;g.fillRect(0,0,w,h);return;}
-    if(mobileFilterGpuFailed)return;
-    mobileFilterGpu??=mobileCreateFilterGpu();const{surface,gl,program,texture}=mobileFilterGpu;
-    if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
-    gl.viewport(0,0,w,h);gl.useProgram(program);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
-    gl.uniform1i(gl.getUniformLocation(program,'mode'),{MONO:0,INVERT:1,BLOOM:2,MOSAIC:6,SCANLINE:7,GLITCH:8}[filter.kind]??-1);
-    gl.uniform1f(gl.getUniformLocation(program,'amount'),filter.strength/100);gl.uniform2f(gl.getUniformLocation(program,'texel'),1/w,1/h);gl.uniform1f(gl.getUniformLocation(program,'time'),testPlay.active?testSongSeconds():beat);
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);g.drawImage(surface,0,0,w,h);
+    for(const filter of active){
+      if(filter.kind==='AFTERIMAGE')continue;
+      if(filter.kind==='BRIGHTNESS'){
+        g.fillStyle=filter.strength>0?'white':'black';g.globalAlpha=Math.abs(filter.strength)/100;
+        g.fillRect(0,0,w,h);g.globalAlpha=1;continue;
+      }
+      if(mobileFilterGpuFailed)continue;
+      mobileFilterGpu??=mobileCreateFilterGpu();const{surface,gl,program,texture}=mobileFilterGpu;
+      if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
+      gl.viewport(0,0,w,h);gl.useProgram(program);gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+      gl.uniform1i(gl.getUniformLocation(program,'mode'),{MONO:0,INVERT:1,BLOOM:2,MOSAIC:6,SCANLINE:7,GLITCH:8,CHROMATIC:11,FISHEYE:12,RADIAL_BLUR:13}[filter.kind]??-1);
+      gl.uniform1f(gl.getUniformLocation(program,'amount'),filter.strength/100);
+      gl.uniform2f(gl.getUniformLocation(program,'texel'),1/w,1/h);
+      gl.uniform1f(gl.getUniformLocation(program,'time'),testPlay.active?testSongSeconds():beat);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);g.drawImage(surface,0,0,w,h);
+    }
+    mobileApplyAfterimage(canvas,afterimage?.strength||0,background);
   }catch(error){mobileFilterGpuFailed=true;mobileStatus('フィルター描画エラー: '+error.message);}
   finally{g.restore();}
 }
+
+// Use the same sprite atlas as the Web game in the editor's test play.
+const testPlaySkinAtlas=new Image();
+testPlaySkinAtlas.src='../play/assets/atlas.png';
+const testPlaySkinRects={normalWhite:[0,0,128,128],normalBlue:[128,0,128,128],hold:[256,0,128,128],longStart:[384,0,128,128],longEnd:[512,0,128,128],damage:[640,0,128,128],holdEnd:[768,0,128,128],longLeft:[0,131,128,122],longCenter:[128,131,128,122],longRight:[256,131,128,122],largeLeft:[0,256,128,128],largeCenter:[128,256,128,128],largeRight:[256,256,128,128]};
+const testPlaySkinTextures=new Map();
+window.testPlaySkinTexture=function(name){
+  if(!testPlaySkinAtlas.complete||!testPlaySkinAtlas.naturalWidth)return null;
+  if(testPlaySkinTextures.has(name))return testPlaySkinTextures.get(name);
+  const parts=name==='longBody'?['longLeft','longCenter','longRight']:name==='large'?['largeLeft','largeCenter','largeRight']:[name];
+  if(parts.some(part=>!testPlaySkinRects[part]))return null;
+  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=128;
+  const g=canvas.getContext('2d');
+  parts.forEach((part,index)=>{const [x,y,w,h]=testPlaySkinRects[part];g.drawImage(testPlaySkinAtlas,x,y,w,h,index*128,0,parts.length===1?384:128,128);});
+  testPlaySkinTextures.set(name,canvas);return canvas;
+};
+
+const testPlayBackgroundImage=new Image();
+testPlayBackgroundImage.src='../hyper-lane-background.png';
+window.testPlayDrawBackground=function(canvas){
+  if(!testPlayBackgroundImage.complete||!testPlayBackgroundImage.naturalWidth)return;
+  const g=canvas.getContext('2d'),scale=Math.max(canvas.width/testPlayBackgroundImage.width,canvas.height/testPlayBackgroundImage.height);
+  const w=testPlayBackgroundImage.width*scale,h=testPlayBackgroundImage.height*scale;
+  g.save();g.globalAlpha=.55;g.drawImage(testPlayBackgroundImage,(canvas.width-w)/2,(canvas.height-h)/2,w,h);g.restore();
+};
+
+window.testPlayDrawConstellations=function({g,project,beat,scroll,speed,visibility}){
+  if(!visibility||visibility<=0)return;
+  const fract=x=>x-Math.floor(x),hash=x=>fract(Math.sin(x*127.1+78.233)*43758.5453);
+  const travel=scroll*speed*10;
+  g.save();g.lineCap='round';
+  for(let side of [-1,1])for(let id=0;id<27;id++){
+    const seed=id+100*(side+2),depth=4+((id*2.71-travel*.45)%58+58)%58;
+    const cx=side*(3.1+hash(seed)*3.2),cy=-.7+hash(seed+1)*4.1+.12*Math.sin(beat*.16+id);
+    const points=[];
+    for(let vertex=0;vertex<3;vertex++){
+      const angle=vertex*Math.PI*2/3+hash(seed+2)*6.28;
+      points.push(project({x:cx+Math.cos(angle)*(.16+hash(seed+3)*.34),y:cy+Math.sin(angle)*(.12+hash(seed+4)*.3),z:depth+(vertex-1)*.24}));
+    }
+    if(points.some(point=>!point))continue;
+    const alpha=Math.max(0,Math.min(.65,(1-Math.abs(depth-27)/40)*.52))*visibility;
+    g.beginPath();g.moveTo(points[0].x,points[0].y);g.lineTo(points[1].x,points[1].y);g.lineTo(points[2].x,points[2].y);g.closePath();
+    g.fillStyle=side<0?`rgba(78,162,233,${alpha*.24})`:`rgba(174,111,234,${alpha*.22})`;g.fill();
+    g.strokeStyle=side<0?`rgba(118,205,255,${alpha})`:`rgba(200,152,255,${alpha})`;g.lineWidth=1.1;g.stroke();
+  }
+  g.restore();
+};
