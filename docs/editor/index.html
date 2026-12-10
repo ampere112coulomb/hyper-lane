@@ -4941,7 +4941,8 @@
             const masterEvents=layerData(currentDifficulty,1).changeEvents;
             testPlay.visibilityEvents={
                 LANE_VIS: masterEvents.filter(e=>e.type==='LANE_VIS').slice().sort((a,b)=>a.beat-b.beat),
-                UI_VIS: masterEvents.filter(e=>e.type==='UI_VIS').slice().sort((a,b)=>a.beat-b.beat)
+                UI_VIS: masterEvents.filter(e=>e.type==='UI_VIS').slice().sort((a,b)=>a.beat-b.beat),
+                STAGE_VIS: masterEvents.filter(e=>e.type==='STAGE_VIS').slice().sort((a,b)=>a.beat-b.beat)
             };
             testPlay.active=true;
             buildTestRenderIndex();
@@ -5010,21 +5011,21 @@
                 const state=testStateFor(note);if(state.done)continue;
                 const timing=testPlay.timing.get(note),start=timing.start,end=timing.end,ms=(now-start)*1000;
                 if(testPlay.auto){
-                    if(ms>=0&&!state.started){state.started=true;testRegisterJudge(0);testPlaySE();if(note.type!=='long')state.done=true;}
-                    if(note.type==='long'&&state.started&&now>=end){state.done=true;testRegisterJudge(0);testPlaySE();}
+                    if(ms>=0&&!state.started){state.started=true;testRegisterJudge(0);window.testPlayStarJudge?.(note,0);testPlaySE();if(note.type!=='long')state.done=true;}
+                    if(note.type==='long'&&state.started&&now>=end){state.done=true;testRegisterJudge(0);window.testPlayStarJudge?.(note,0);testPlaySE();}
                     continue;
                 }
                 if(note.type==='hold'||note.type==='largeHold'){
                     let heldOnNote=false;
                     for(let lane=Math.max(1,note.lane);lane<=Math.min(TOTAL_LANES,note.lane+largeNoteSpan(note)-1);lane++)
                         if(testPlay.held.has(lane)){heldOnNote=true;break;}
-                    if(ms>=0&&heldOnNote){state.done=true;testRegisterJudge(0);testPlaySE();}
+                    if(ms>=0&&heldOnNote){state.done=true;testRegisterJudge(0);window.testPlayStarJudge?.(note,0);testPlaySE();}
                     else if(ms>60){state.done=true;testRegisterJudge(4);}
                     continue;
                 }
                 if(note.type==='damage'){if(ms>=80){state.done=true;testRegisterJudge(testCoveredHeld(note)?4:0);}continue;}
-                if(note.type==='long'&&!state.started&&ms>=0&&ms<=130&&testCoveredHeld(note)){state.started=true;testRegisterJudge(0);testPlaySE();continue;}
-                if(note.type==='long'&&state.started&&note.holdEnd&&now>=end&&testCoveredHeld(note)){state.done=true;testRegisterJudge(0);testPlaySE();continue;}
+                if(note.type==='long'&&!state.started&&ms>=0&&ms<=130&&testCoveredHeld(note)){state.started=true;testRegisterJudge(0);window.testPlayStarJudge?.(note,0);testPlaySE();continue;}
+                if(note.type==='long'&&state.started&&note.holdEnd&&now>=end&&testCoveredHeld(note)){state.done=true;testRegisterJudge(0);window.testPlayStarJudge?.(note,0);testPlaySE();continue;}
                 if(!state.started&&ms>130){state.started=true;if(note.type!=='long')state.done=true;testRegisterJudge(4);}
                 else if(note.type==='long'&&state.started&&now-end>.13){state.done=true;testRegisterJudge(4);}
             }
@@ -5034,12 +5035,12 @@
             if(chartOffsetSeconds()>0&&now<chartOffsetSeconds())return;
             for(const note of testPlay.playNotes){const state=testStateFor(note);if(!testNoteEligible(note)||state.done||state.started||lane<note.lane||lane>=note.lane+largeNoteSpan(note)||note.type==='damage'||note.type==='guide'||note.type==='laneOpacity')continue;
                 const ms=(now-testPlay.timing.get(note).start)*1000;if((note.type==='hold'||note.type==='largeHold'||(note.type==='long'&&note.holdStart))&&(ms<0||ms>60))continue;if(Math.abs(ms)<Math.abs(bestMs)&&Math.abs(ms)<=120){best={note,state};bestMs=ms;}}
-            if(!best)return;const j=testJudgeIndex(bestMs);if(j<0)return;best.state.started=true;if(best.note.type!=='long')best.state.done=true;testRegisterJudge(j);testPlaySE();
+            if(!best)return;const j=testJudgeIndex(bestMs);if(j<0)return;best.state.started=true;if(best.note.type!=='long')best.state.done=true;testRegisterJudge(j);window.testPlayStarJudge?.(best.note,j);testPlaySE();
         }
         function releaseTestLane(lane) {
             const now=testSongSeconds();
             for(const state of testPlay.states.values()){const n=state.note;if(n.type!=='long'||lane<n.lane||lane>=n.lane+largeNoteSpan(n)||testCoveredHeld(n)||!state.started||state.done)continue;
-                const ms=(now-testPlay.timing.get(n).end)*1000;const j=testJudgeIndex(ms);state.done=true;testRegisterJudge(j<0?4:j);if(j>=0)testPlaySE();}
+                const ms=(now-testPlay.timing.get(n).end)*1000;const j=testJudgeIndex(ms);state.done=true;testRegisterJudge(j<0?4:j);window.testPlayStarJudge?.(n,j<0?4:j);if(j>=0)testPlaySE();}
         }
 
         function drawTestPlay(beat) {
@@ -5057,28 +5058,38 @@
             const clipPoly=points=>{const out=[];for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],aIn=depthOf(a)>nearDepth,bIn=depthOf(b)>nearDepth;if(aIn)out.push(a);if(aIn!==bIn)out.push(intersect(a,b));}return out;};
             const poly=(ps,fill)=>{const clipped=clipPoly(ps);if(clipped.length<3)return;const pp=clipped.map(project);if(pp.some(p=>!p))return;g.beginPath();g.moveTo(pp[0].x,pp[0].y);for(let i=1;i<pp.length;i++)g.lineTo(pp[i].x,pp[i].y);g.closePath();g.fillStyle=fill;g.fill();};
             const laneValues=lanePositionAtBeat(beat,testPlay.lanePositionEvents||[]),laneOffsets=laneValues.some(pair=>Math.abs(pair[0])>.00001||Math.abs(pair[1])>.00001)?laneValues:null;
-            const largeTexture=(left,right,nearZ,farZ,textureSource=testLargeTexture)=>{
-                const edge=Math.min((right-left)*.18,(right-left)/3),xs=[left,left+edge,right-edge,right];
-                for(let i=0;i<3;i++){
-                    const step=2.3/TOTAL_LANES;
-                    for(let x0=xs[i];x0<xs[i+1]-.000001;){
-                        const seam=-1.15+(Math.floor((x0+1.15+.000001)/step)+1)*step;
-                        let x1=Math.min(xs[i+1],seam);if(x1<=x0+.000001)x1=xs[i+1];
-                        const lift=1-.9*Math.abs(fold)/100;
-                        const laneIndex=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((x0+x1)/2+1.15)/step)));
-                        const a=project(mapLaneFold({x:x0,y:.052,z:nearZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex)),b=project(mapLaneFold({x:x1,y:.052,z:nearZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex)),c=project(mapLaneFold({x:x0,y:.052,z:farZ},fold,TOTAL_LANES,lift,laneOffsets,laneIndex));
-                        if(!a||!b||!c)return false;
-                        const srcX=i*128+(x0-xs[i])/(xs[i+1]-xs[i])*128,srcWidth=(x1-x0)/(xs[i+1]-xs[i])*128;
-                        g.save();
-                        g.setTransform((b.x-a.x)/128,(b.y-a.y)/128,(c.x-a.x)/128,(c.y-a.y)/128,a.x,a.y);
-                        g.drawImage(textureSource,srcX,0,srcWidth,128,0,0,128,128);
-                        g.restore();
-                        x0=x1;
+            const largeTexture=(left,right,nearZ,farZ,textureSource=testLargeTexture,strip=true,height=.052)=>{
+                const edge=Math.min((right-left)*.18,(right-left)/3),xs=strip?[left,left+edge,right-edge,right]:[left,right];
+                const warped=Math.abs(fold)>.00001||!!laneOffsets,step=2.3/TOTAL_LANES,lift=1-.9*Math.abs(fold)/100;
+                const depthCount=farZ-nearZ>8?Math.min(4,Math.ceil((farZ-nearZ)/12)):1,draws=[];
+                for(let i=0;i<xs.length-1;i++)for(let x0=xs[i];x0<xs[i+1]-.000001;){
+                    const seam=-1.15+(Math.floor((x0+1.15+.000001)/step)+1)*step;
+                    let x1=warped?Math.min(xs[i+1],seam):xs[i+1];if(x1<=x0+.000001)x1=xs[i+1];
+                    const laneIndex=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((x0+x1)/2+1.15)/step)));
+                    const srcUnit=384/(xs.length-1),srcX=i*srcUnit+(x0-xs[i])/(xs[i+1]-xs[i])*srcUnit,srcWidth=(x1-x0)/(xs[i+1]-xs[i])*srcUnit;
+                    for(let depthPart=0;depthPart<depthCount;depthPart++){
+                        const t0=depthPart/depthCount,t1=(depthPart+1)/depthCount;
+                        const z0=nearZ+(farZ-nearZ)*t0,z1=nearZ+(farZ-nearZ)*t1;
+                        const vertex=(x,z)=>project(mapLaneFold({x,y:height,z},fold,TOTAL_LANES,lift,laneOffsets,laneIndex));
+                        const a=vertex(x0,z0),b=vertex(x1,z0),c=vertex(x0,z1),d=vertex(x1,z1);
+                        if(!a||!b||!c||!d)return false;
+                        if(Math.max(a.x,b.x,c.x,d.x)<0||Math.min(a.x,b.x,c.x,d.x)>w||Math.max(a.y,b.y,c.y,d.y)<0||Math.min(a.y,b.y,c.y,d.y)>h)continue;
+                        draws.push({a,b,c,d,srcX,srcWidth,srcY:128*t0,srcHeight:128*(t1-t0)});
                     }
+                    x0=x1;
+                }
+                for(const {a,b,c,d,srcX,srcWidth,srcY,srcHeight} of draws){
+                    g.save();g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.lineTo(d.x,d.y);g.lineTo(c.x,c.y);g.closePath();g.clip();
+                    g.setTransform((b.x-a.x)/128,(b.y-a.y)/128,(c.x-a.x)/128,(c.y-a.y)/128,a.x,a.y);
+                    g.drawImage(textureSource,srcX,srcY,srcWidth,srcHeight,0,0,128,128);
+                    g.restore();
                 }
                 return true;
             };
-            const skinTexture=(name,l,r,nz,fz)=>{const texture=window.testPlaySkinTexture?.(name);return texture?largeTexture(l,r,nz,fz,texture):false;};
+            const skinTexture=(name,l,r,nz,fz,height=.052)=>{
+                const texture=window.testPlaySkinTexture?.(name);
+                return texture?largeTexture(l,r,nz,fz,texture,name==='longBody'||name==='large',height):false;
+            };
             const line3d=(a,b,color,width)=>{let da=depthOf(a),db=depthOf(b);if(da<=nearDepth&&db<=nearDepth)return;if(da<=nearDepth)a=intersect(a,b);else if(db<=nearDepth)b=intersect(b,a);const pa=project(a),pb=project(b);if(!pa||!pb)return;g.beginPath();g.moveTo(pa.x,pa.y);g.lineTo(pb.x,pb.y);g.strokeStyle=color;g.lineWidth=width;g.stroke();};
             const half=1.15,near=-12,far=52,noteFar=45,lw=2.3/TOTAL_LANES,scroll=getTestPlayScrollPos(beat),nsMultiplier=getTestPlayNsMultiplierAt(beat),zOf=b=>(getTestPlayScrollPos(b)-scroll)*testPlay.speed*10;
             const songSeconds=testSongSeconds(),chartWaiting=chartOffsetSeconds()>0&&songSeconds<chartOffsetSeconds();
@@ -5147,8 +5158,8 @@
             }
             segments.sort((a,b)=>(b.record.scrollStart-b.record.currentScroll)*b.record.nsMultiplier-(a.record.scrollStart-a.record.currentScroll)*a.record.nsMultiplier);
             for(const segment of segments){const {record,lane,span,offset}=segment,n=record.note;const state=testStateFor(n);if(state.done&&!state.missed)continue;const ss=Number.isFinite(+n.ss)?Math.sign(+n.ss||1)*Math.max(.01,Math.min(1000,Math.abs(+n.ss))):1;let z=(record.scrollStart-record.currentScroll)*unit*record.nsMultiplier*ss+offset,end=(record.scrollEnd-record.currentScroll)*unit*record.nsMultiplier*ss+offset,l=half-(lane+span-1)*lw,r=half-(lane-1)*lw;
-                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;lanePoly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else if(!skinTexture('longBody',l+.009,r-.009,nz,fz))lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar&&!skinTexture(n.holdEnd?'holdEnd':'longEnd',l+.015,r-.015,end-.14,end+.14))lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
-                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?(n.holdStart?'#ffd700':'#ba85ff'):n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');const skin=n.type==='large'?'large':n.type==='largeHold'||n.type==='hold'?'hold':n.type==='damage'?'damage':n.type==='long'?(n.holdStart?'hold':'longStart'):n.lane%2===0?'normalBlue':'normalWhite';if(!n.color&&skinTexture(skin,l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
+                if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){const segments=12,base=n.color||'#10b981',opacity=Number.isFinite(+n.guideOpacity)?Math.max(0,Math.min(1,+n.guideOpacity)):1;for(let k=0;k<segments;k++){const a=nz+(fz-nz)*k/segments,b=nz+(fz-nz)*(k+1)/segments,fraction=(a-z)/(end-z||1);let fade=n.guideOpacityMode==='fade'?1-fraction:n.guideOpacityMode==='rise'?fraction:1;lanePoly([{x:l+.018,y:.014,z:a},{x:r-.018,y:.014,z:a},{x:r-.018,y:.014,z:b},{x:l+.018,y:.014,z:b}],colorWithAlpha(base,opacity*Math.max(0,Math.min(1,fade))));}}else if(!skinTexture('longBody',l+.009,r-.009,nz,fz,.034))lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],'rgba(170,105,255,.53)');}if(n.type==='guide')continue;if(end>=near&&end<=noteFar&&!skinTexture(n.holdEnd?'holdEnd':'longEnd',l+.015,r-.015,end-.14,end+.14,.072))lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started)continue;}
+                if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?(n.holdStart?'#ffd700':'#ba85ff'):n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');const skin=n.type==='large'?'large':n.type==='largeHold'||n.type==='hold'?'hold':n.type==='damage'?'damage':n.type==='long'?(n.holdStart?'hold':'longStart'):n.lane%2===0?'normalBlue':'normalWhite';if(!n.color&&skinTexture(skin,l+.015,r-.015,z-thick/2,z+thick/2))continue;if(n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
             g.globalAlpha=trackVisibility;
             for(let lane=1;lane<=TOTAL_LANES;lane++){
                 g.globalAlpha=trackVisibility*(1-laneTransparency[lane-1]);
