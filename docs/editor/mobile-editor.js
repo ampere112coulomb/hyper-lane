@@ -239,14 +239,30 @@ function mobileCreateFilterGpu(){
     void main(){vec2 p=uv;vec3 c=at(p);
       if(mode==0)c=mix(c,vec3(dot(c,vec3(.299,.587,.114))),amount);
       else if(mode==1)c=mix(c,1.-c,amount);
-      else if(mode==2){vec3 b=bright(p)*.18;for(int i=1;i<=4;i++){float f=float(i);float weight=i==1?.15:i==2?.12:i==3?.09:.05;vec2 dx=vec2(texel.x*f*4.,0.),dy=vec2(0.,texel.y*f*4.);b+=(bright(p+dx)+bright(p-dx)+bright(p+dy)+bright(p-dy))*weight*.5;}c+=b*amount*2.5;}
+      else if(mode==2){vec2 dx=vec2(texel.x*5.,0.),dy=vec2(0.,texel.y*5.);vec3 b=bright(p)*.4+(bright(p+dx)+bright(p-dx)+bright(p+dy)+bright(p-dy))*.15;c+=b*amount*2.5;}
       else if(mode==6){vec2 s=texel*(1.+amount*79.);c=at((floor(p/s)+.5)*s);}
       else if(mode==7){if(mod(floor(p.y/texel.y),4.)<2.)c=mix(c,vec3(0.,8./255.,18./255.),amount*210./255.);}
-      else if(mode==8){float tick=floor(time*30.),band=floor(p.y*(32.+amount*280.)),r=rnd(band+tick*917.);float shift=(rnd(band*2.+tick*43.)-.5)*amount*.8*step(r,.2+amount*.8);vec2 q=vec2(fract(p.x+shift),p.y);float rgb=amount*.018;c=vec3(at(q+vec2(rgb,0.)).r,at(q).g,at(q-vec2(rgb,0.)).b);c=mix(c,c.brg,step(.7,r)*amount);c=mix(c,vec3(rnd(band+tick),rnd(band+2.+tick),rnd(band+4.+tick)),step(.88,r)*amount);}
+      else if(mode==8){
+        float tick=floor(time*60.),saturation=clamp((amount-.55)/.45,0.,1.);
+        float broadBand=floor(p.y*36.),fineBand=floor(p.y*160.);
+        float broadShift=(rnd(broadBand*2.31+tick*17.17)*2.-1.)*(.015+.20*saturation)*saturation;
+        float fineActive=step(rnd(fineBand*5.13+tick*29.27),.02+amount*.16);
+        float fineShift=(rnd(fineBand*7.19+tick*43.71)*2.-1.)*.05*amount*fineActive;
+        float shift=broadShift+fineShift;
+        vec2 q=vec2(clamp(p.x-shift,0.,1.),p.y);
+        float displaced=clamp(saturation+fineActive*.75,0.,1.);
+        c=mix(c,at(q),displaced);
+        float chroma=step(.5,rnd(fineBand*11.41+tick*13.31))*fineActive*.30+step(.28,rnd(broadBand*3.37+tick*19.13))*saturation*.30;
+        float offset=.001+amount*.01;
+        c=mix(c,at(q+vec2(offset,0.))*vec3(.08,.92,1.),chroma);
+        c=mix(c,at(q-vec2(offset,0.))*vec3(1.,.18,.69),chroma*.8);
+        float line=fineActive*step(.93,rnd(fineBand*13.3+tick*31.7))*step(.3,rnd(floor(p.x*8.)+fineBand));
+        c=mix(c,vec3(.2,.85,1.),line*amount*.12);
+      }
       else if(mode==9)c=mix(c,amount>=0.?vec3(1.):vec3(0.),abs(amount));
       else if(mode==11){vec2 d=(p-vec2(.5))*dot(p-vec2(.5),p-vec2(.5))*4.*amount*.008;c=vec3(at(p+d).r,c.g,at(p-d).b);}
       else if(mode==12){float aspect=texel.y/texel.x;vec2 q=(p-vec2(.5))*2.;q.x*=aspect;float k=amount>=0.?amount*.12:amount*.08;vec2 src=q/max(.2,1.+k*dot(q,q));src.x/=aspect;c=at(src*.5+.5);}
-      else if(mode==13){vec2 ray=p-vec2(.5);vec3 sum=vec3(0.);for(int i=0;i<12;i++){float t=float(i)/11.;sum+=at(vec2(.5)+ray*(1.-t*amount*.04));}c=sum/12.;}
+      else if(mode==13){vec2 ray=p-vec2(.5);vec3 sum=vec3(0.);for(int i=0;i<6;i++){float t=float(i)/5.;sum+=at(vec2(.5)+ray*(1.-t*amount*.04));}c=sum/6.;}
       gl_FragColor=vec4(c,opacity);
     }`));
   gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
@@ -329,6 +345,68 @@ function mobileCompositeGpuTrail(gpu,input,strength,seconds){
   if(strength<=0&&!visible)mobileResetGpuTrail();
 }
 let mobileBloomLayer=null;
+let mobileGlitchLayer=null;
+function mobileDrawGlitchFast(canvas,strength,seconds){
+  if(strength<=0)return;
+  mobileGlitchLayer??={source:document.createElement('canvas'),cyan:document.createElement('canvas'),magenta:document.createElement('canvas')};
+  const {source,cyan,magenta}=mobileGlitchLayer,w=canvas.width,h=canvas.height;
+  const scale=Math.min(1,1280/w,720/h),sw=Math.max(2,Math.round(w*scale)),sh=Math.max(2,Math.round(h*scale));
+  for(const layer of [source,cyan,magenta])if(layer.width!==sw||layer.height!==sh){layer.width=sw;layer.height=sh;}
+  const sourceContext=source.getContext('2d'),g=canvas.getContext('2d');
+  sourceContext.setTransform(1,0,0,1,0,0);sourceContext.clearRect(0,0,sw,sh);sourceContext.drawImage(canvas,0,0,sw,sh);
+  const saturation=Math.max(0,Math.min(1,(strength-55)/45));
+  if(strength>=5){
+    for(const [layer,color] of [[cyan,'#14ebff'],[magenta,'#ff23af']]){
+      const context=layer.getContext('2d');context.setTransform(1,0,0,1,0,0);
+      context.clearRect(0,0,sw,sh);context.drawImage(source,0,0);
+      context.globalCompositeOperation='multiply';context.fillStyle=color;context.fillRect(0,0,sw,sh);
+      context.globalCompositeOperation='source-over';
+    }
+  }
+  let seed=(Math.floor(Math.max(0,seconds)*60)*7919+864)|0;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  const next=(low,high)=>low+Math.floor(random()*Math.max(1,high-low));
+  const strip=(layer,y,height,shift,alpha)=>{
+    const left=Math.max(0,shift),from=Math.max(0,-shift),width=w-Math.abs(shift);
+    if(width<=0||height<=0)return;
+    g.globalAlpha=alpha;g.drawImage(layer,from*sw/w,y*sh/h,width*sw/w,height*sh/h,left,y,width,height);
+  };
+  g.save();g.setTransform(1,0,0,1,0,0);
+  if(saturation>0){
+    const broadShift=Math.max(1,Math.floor(w*(.015+.20*saturation)));
+    for(let y=0;y<h;){
+      const height=Math.min(h-y,next(Math.max(3,Math.floor(h/85)),Math.max(4,Math.floor(h/22))));
+      const shift=next(-broadShift,broadShift+1);
+      strip(source,y,height,shift,(80+175*saturation)/255);
+      if(random()<saturation){
+        const offset=Math.max(2,Math.floor(w*(.004+.028*saturation))),alpha=(45+125*saturation)/255;
+        strip(cyan,y,height,shift+offset,alpha);
+        strip(magenta,y,height,shift-offset,alpha);
+      }
+      y+=height;
+    }
+  }
+  const bandCount=Math.max(3,Math.min(28,3+Math.floor(strength/4)));
+  const maxShift=Math.max(1,Math.round(w*.0005*strength));
+  for(let i=0;i<bandCount;i++){
+    const y=next(0,h),height=Math.min(h-y,next(1,Math.max(3,Math.floor(h*(.0015+strength*.00008)))+1));
+    const shift=next(-maxShift,maxShift+1)||1;
+    strip(source,y,height,shift,i%4===0?1:180/255);
+    if(strength>=5&&i%2===0){
+      const offset=Math.max(2,Math.floor(w*(.001+strength*.00008))),alpha=Math.min(170,40+strength*1.2)/255;
+      strip(cyan,y,height,shift+offset,alpha);
+      strip(magenta,y,height,shift-offset,alpha);
+    }
+  }
+  const scanlines=Math.max(1,Math.min(20,Math.floor(strength/5)));
+  for(let i=0;i<scanlines;i++){
+    const y=next(0,h),height=next(1,Math.max(2,Math.floor(h*.003))),x=next(0,w);
+    const width=Math.min(w-x,next(Math.max(2,Math.floor(w/20)),Math.max(3,Math.floor(w/2))));
+    g.globalAlpha=Math.min(65,10+strength*.5)/255;
+    g.fillStyle=['#14ebff','#ff28af','#f5f5ff'][i%3];g.fillRect(x,y,width,height);
+  }
+  g.restore();
+}
 function mobileDrawBloomFast(canvas,strength){
   mobileBloomLayer??={source:document.createElement('canvas'),blurred:document.createElement('canvas')};
   const w=Math.max(2,Math.round(canvas.width/4)),h=Math.max(2,Math.round(canvas.height/4));
@@ -346,6 +424,11 @@ function mobileApplyTestFilter(canvas,beat,background){
     if(!background&&mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
     return;
   }
+  if(active.length===1&&active[0].kind==='GLITCH'&&!(background?mobileTrailHistory[0]:mobileGpuTrail)){
+    if(!background&&mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
+    mobileDrawGlitchFast(canvas,active[0].strength,testSongSeconds());
+    return;
+  }
   if(!background&&active.length===1&&active[0].kind==='BLOOM'&&!mobileGpuTrail){
     if(mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
     mobileDrawBloomFast(canvas,active[0].strength);
@@ -355,10 +438,12 @@ function mobileApplyTestFilter(canvas,beat,background){
   g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
   try{
     const effects=active.filter(filter=>filter.kind!=='AFTERIMAGE');
+    if(effects[0]?.kind==='GLITCH')mobileDrawGlitchFast(canvas,effects.shift().strength,testSongSeconds());
     if((effects.length||(!background&&(afterimage?.strength||mobileGpuTrail)))&&!mobileFilterGpuFailed){
       mobileFilterGpu??=mobileCreateFilterGpu();
       const gpu=mobileFilterGpu,{surface,gl,program,texture,buffers,uniforms,inputCanvas}=gpu;
-      const scale=effects.length>=3?.35:effects.length>=2?.5:effects[0]?.kind==='BLOOM' ? .5 : Math.min(1,960/w,720/h),tw=Math.max(2,Math.round(w*scale)),th=Math.max(2,Math.round(h*scale));
+      const costly=effects.some(filter=>filter.kind==='RADIAL_BLUR'||filter.kind==='BLOOM');
+      const scale=background?.35:effects.length>=3?.35:effects.length>=2?.45:costly?.45:effects[0]?.kind==='GLITCH'?.6:Math.min(1,960/w,720/h),tw=Math.max(2,Math.round(w*scale)),th=Math.max(2,Math.round(h*scale));
       if(gpu.width!==tw||gpu.height!==th){
         mobileResetGpuTrail();surface.width=tw;surface.height=th;inputCanvas.width=tw;inputCanvas.height=th;gpu.width=tw;gpu.height=th;
         for(const buffer of buffers){
