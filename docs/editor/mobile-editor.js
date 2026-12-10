@@ -212,42 +212,53 @@ function mobileFilterEvents(){
   }).sort((a,b)=>a.beat-b.beat);
 }
 const mobileFilterStartTest=startTestPlay;
-startTestPlay=(...args)=>{mobileTrailHistory=[null,null];starTravel=[0];starPulses=[];testPlay.filterEvents=mobileFilterEvents();return mobileFilterStartTest(...args);};
+startTestPlay=(...args)=>{mobileTrailHistory=[null,null];mobileResetGpuTrail();starTravel=[0];starPulses=[];testPlay.filterEvents=mobileFilterEvents();return mobileFilterStartTest(...args);};
 const mobileFilterExitTest=exitTestPlay;
-exitTestPlay=(...args)=>{mobileTrailHistory=[null,null];return mobileFilterExitTest(...args);};
+exitTestPlay=(...args)=>{mobileTrailHistory=[null,null];mobileResetGpuTrail();return mobileFilterExitTest(...args);};
 window.testPlayFilterBackground=(canvas,beat)=>mobileApplyTestFilter(canvas,beat,true);
 let mobileFilterGpu=null,mobileFilterGpuFailed=false;
 let mobileTrailHistory=[null,null];
+let mobileGpuTrail=null;
+function mobileResetGpuTrail(){
+  if(!mobileGpuTrail)return;
+  const gl=mobileFilterGpu?.gl;
+  if(gl)for(const slot of mobileGpuTrail.slots)if(slot){gl.deleteTexture(slot.texture);gl.deleteFramebuffer(slot.framebuffer);}
+  mobileGpuTrail=null;
+}
 function mobileCreateFilterGpu(){
-  const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+  const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:false});
   if(!gl)throw new Error('WebGL unavailable');
   function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
   const program=gl.createProgram();
   gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 pos;varying vec2 uv;void main(){gl_Position=vec4(pos,0.,1.);uv=pos*.5+.5;}'));
   gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`precision mediump float;
-    varying vec2 uv;uniform sampler2D image;uniform vec2 texel;uniform int mode;uniform float amount,time;
+    varying vec2 uv;uniform sampler2D image;uniform vec2 texel;uniform int mode;uniform float amount,time,opacity;
     vec3 at(vec2 p){return texture2D(image,clamp(p,vec2(0.),vec2(1.))).rgb;}
     vec3 bright(vec2 p){vec3 c=at(p);return c*smoothstep(.48,.82,max(max(c.r,c.g),c.b));}
     float rnd(float n){return fract(sin(n*12.9898)*43758.5453);}
-    void main(){vec2 p=vec2(uv.x,1.-uv.y);vec3 c=at(p);
+    void main(){vec2 p=uv;vec3 c=at(p);
       if(mode==0)c=mix(c,vec3(dot(c,vec3(.299,.587,.114))),amount);
       else if(mode==1)c=mix(c,1.-c,amount);
       else if(mode==2){vec3 b=bright(p)*.18;for(int i=1;i<=4;i++){float f=float(i);float weight=i==1?.15:i==2?.12:i==3?.09:.05;vec2 dx=vec2(texel.x*f*4.,0.),dy=vec2(0.,texel.y*f*4.);b+=(bright(p+dx)+bright(p-dx)+bright(p+dy)+bright(p-dy))*weight*.5;}c+=b*amount*2.5;}
       else if(mode==6){vec2 s=texel*(1.+amount*79.);c=at((floor(p/s)+.5)*s);}
       else if(mode==7){if(mod(floor(p.y/texel.y),4.)<2.)c=mix(c,vec3(0.,8./255.,18./255.),amount*210./255.);}
       else if(mode==8){float tick=floor(time*30.),band=floor(p.y*(32.+amount*280.)),r=rnd(band+tick*917.);float shift=(rnd(band*2.+tick*43.)-.5)*amount*.8*step(r,.2+amount*.8);vec2 q=vec2(fract(p.x+shift),p.y);float rgb=amount*.018;c=vec3(at(q+vec2(rgb,0.)).r,at(q).g,at(q-vec2(rgb,0.)).b);c=mix(c,c.brg,step(.7,r)*amount);c=mix(c,vec3(rnd(band+tick),rnd(band+2.+tick),rnd(band+4.+tick)),step(.88,r)*amount);}
+      else if(mode==9)c=mix(c,amount>=0.?vec3(1.):vec3(0.),abs(amount));
       else if(mode==11){vec2 d=(p-vec2(.5))*dot(p-vec2(.5),p-vec2(.5))*4.*amount*.008;c=vec3(at(p+d).r,c.g,at(p-d).b);}
       else if(mode==12){float aspect=texel.y/texel.x;vec2 q=(p-vec2(.5))*2.;q.x*=aspect;float k=amount>=0.?amount*.12:amount*.08;vec2 src=q/max(.2,1.+k*dot(q,q));src.x/=aspect;c=at(src*.5+.5);}
       else if(mode==13){vec2 ray=p-vec2(.5);vec3 sum=vec3(0.);for(int i=0;i<12;i++){float t=float(i)/11.;sum+=at(vec2(.5)+ray*(1.-t*amount*.04));}c=sum/12.;}
-      gl_FragColor=vec4(c,1.);
+      gl_FragColor=vec4(c,opacity);
     }`));
   gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
   const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
-  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  return{surface,gl,program,texture};
+  function createTexture(){const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return texture;}
+  const texture=createTexture(),buffers=[0,1].map(()=>({texture:createTexture(),framebuffer:gl.createFramebuffer()}));
+  const inputCanvas=document.createElement('canvas'),overlay=document.getElementById('test-play-overlay'),help=document.getElementById('test-play-help');
+  surface.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';overlay.insertBefore(surface,help);
+  return{surface,gl,program,texture,buffers,inputCanvas,width:0,height:0,uniforms:{image:gl.getUniformLocation(program,'image'),mode:gl.getUniformLocation(program,'mode'),amount:gl.getUniformLocation(program,'amount'),texel:gl.getUniformLocation(program,'texel'),time:gl.getUniformLocation(program,'time'),opacity:gl.getUniformLocation(program,'opacity')}};
 }
-function mobileApplyAfterimage(canvas,strength,background){
+function mobileApplyAfterimage(canvas,strength,background,source=canvas,transparent=false){
   const index=background?0:1,now=testSongSeconds(),w=canvas.width,h=canvas.height;
   if(!Number.isFinite(now)||w<2||h<2){mobileTrailHistory[index]=null;return;}
   let history=mobileTrailHistory[index];
@@ -257,9 +268,9 @@ function mobileApplyAfterimage(canvas,strength,background){
     history.lifetime=Math.max(.01,Math.min(1,strength/100));
     const interval=Math.max(.03,history.lifetime/6);
     if(now-history.lastCapture>=interval){
-      const snapshot=document.createElement('canvas');snapshot.width=w;snapshot.height=h;
-      snapshot.getContext('2d').drawImage(canvas,0,0);
-      history.slots[history.next]={canvas:snapshot,time:now};
+      let slot=history.slots[history.next];
+      if(!slot){const snapshot=document.createElement('canvas');snapshot.width=w;snapshot.height=h;slot={canvas:snapshot,time:now};history.slots[history.next]=slot;}
+      const snapshotContext=slot.canvas.getContext('2d');snapshotContext.clearRect(0,0,w,h);snapshotContext.drawImage(source,0,0,w,h);slot.time=now;
       history.next=(history.next+1)%history.slots.length;
       history.lastCapture=now;
     }
@@ -267,7 +278,7 @@ function mobileApplyAfterimage(canvas,strength,background){
   }
   if(!history)return;
   const g=canvas.getContext('2d');let visible=false;
-  g.save();g.setTransform(1,0,0,1,0,0);
+  g.save();g.setTransform(1,0,0,1,0,0);if(transparent)g.clearRect(0,0,w,h);
   for(let order=0;order<history.slots.length;order++){
     const slot=history.slots[(history.next+order)%history.slots.length];if(!slot)continue;
     const age=now-slot.time;if(age<0||age>=history.lifetime)continue;
@@ -277,32 +288,117 @@ function mobileApplyAfterimage(canvas,strength,background){
   g.restore();history.lastTime=now;
   if(strength<=0&&!visible)mobileTrailHistory[index]=null;
 }
+function mobileCompositeGpuTrail(gpu,input,strength,seconds){
+  const {gl,uniforms}=gpu,w=gpu.width,h=gpu.height;
+  if(!Number.isFinite(seconds))return;
+  let history=mobileGpuTrail;
+  if(history&&(history.width!==w||history.height!==h||seconds<history.lastTime-.03||seconds-history.lastTime>2)){mobileResetGpuTrail();history=null;}
+  if(strength>0){
+    history??={width:w,height:h,slots:Array(6).fill(null),next:0,lastCapture:-Infinity,lastTime:seconds,lifetime:.01};
+    history.lifetime=Math.max(.01,Math.min(1,strength/100));
+    const interval=Math.max(.03,history.lifetime/6);
+    if(seconds-history.lastCapture>=interval){
+      let slot=history.slots[history.next];
+      if(!slot){
+        const texture=gl.createTexture(),framebuffer=gl.createFramebuffer();
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+        slot={texture,framebuffer,time:seconds};history.slots[history.next]=slot;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,slot.framebuffer);gl.bindTexture(gl.TEXTURE_2D,input);
+      gl.uniform1i(uniforms.mode,-1);gl.uniform1f(uniforms.opacity,1);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);slot.time=seconds;
+      history.next=(history.next+1)%history.slots.length;history.lastCapture=seconds;
+    }
+    mobileGpuTrail=history;
+  }
+  if(!history)return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  let visible=false;
+  for(let order=0;order<history.slots.length;order++){
+    const slot=history.slots[(history.next+order)%history.slots.length];if(!slot)continue;
+    const age=seconds-slot.time;if(age<.01||age>=history.lifetime)continue;
+    visible=true;gl.bindTexture(gl.TEXTURE_2D,slot.texture);
+    gl.uniform1i(uniforms.mode,-1);gl.uniform1f(uniforms.opacity,.24*(1-age/history.lifetime));
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  gl.disable(gl.BLEND);gl.uniform1f(uniforms.opacity,1);history.lastTime=seconds;
+  if(strength<=0&&!visible)mobileResetGpuTrail();
+}
+let mobileBloomLayer=null;
+function mobileDrawBloomFast(canvas,strength){
+  mobileBloomLayer??={source:document.createElement('canvas'),blurred:document.createElement('canvas')};
+  const w=Math.max(2,Math.round(canvas.width/4)),h=Math.max(2,Math.round(canvas.height/4));
+  const {source,blurred}=mobileBloomLayer;
+  if(source.width!==w||source.height!==h){source.width=blurred.width=w;source.height=blurred.height=h;}
+  const src=source.getContext('2d'),blur=blurred.getContext('2d'),g=canvas.getContext('2d');
+  src.setTransform(1,0,0,1,0,0);src.clearRect(0,0,w,h);src.filter='brightness(2.2) contrast(3)';src.drawImage(canvas,0,0,w,h);src.filter='none';
+  blur.setTransform(1,0,0,1,0,0);blur.clearRect(0,0,w,h);blur.filter='blur(2px)';blur.drawImage(source,0,0);blur.filter='none';
+  g.save();g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='screen';g.globalAlpha=Math.max(0,Math.min(1,strength/100*.7));g.drawImage(blurred,0,0,canvas.width,canvas.height);g.restore();
+}
 function mobileApplyTestFilter(canvas,beat,background){
   const active=mobileActiveFilters(testPlay.filterEvents||[],beat,background);
   const afterimage=active.find(filter=>filter.kind==='AFTERIMAGE');
-  if(!active.length&&!mobileTrailHistory[background?0:1])return;
+  if(!active.length&&!(background?mobileTrailHistory[0]:mobileGpuTrail)){
+    if(!background&&mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
+    return;
+  }
+  if(!background&&active.length===1&&active[0].kind==='BLOOM'&&!mobileGpuTrail){
+    if(mobileFilterGpu)mobileFilterGpu.surface.style.display='none';
+    mobileDrawBloomFast(canvas,active[0].strength);
+    return;
+  }
   const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
   try{
-    for(const filter of active){
-      if(filter.kind==='AFTERIMAGE')continue;
-      if(filter.kind==='BRIGHTNESS'){
-        g.fillStyle=filter.strength>0?'white':'black';g.globalAlpha=Math.abs(filter.strength)/100;
-        g.fillRect(0,0,w,h);g.globalAlpha=1;continue;
+    const effects=active.filter(filter=>filter.kind!=='AFTERIMAGE');
+    if((effects.length||(!background&&(afterimage?.strength||mobileGpuTrail)))&&!mobileFilterGpuFailed){
+      mobileFilterGpu??=mobileCreateFilterGpu();
+      const gpu=mobileFilterGpu,{surface,gl,program,texture,buffers,uniforms,inputCanvas}=gpu;
+      const scale=effects.length>=3?.35:effects.length>=2?.5:effects[0]?.kind==='BLOOM' ? .5 : Math.min(1,960/w,720/h),tw=Math.max(2,Math.round(w*scale)),th=Math.max(2,Math.round(h*scale));
+      if(gpu.width!==tw||gpu.height!==th){
+        mobileResetGpuTrail();surface.width=tw;surface.height=th;inputCanvas.width=tw;inputCanvas.height=th;gpu.width=tw;gpu.height=th;
+        for(const buffer of buffers){
+          gl.bindTexture(gl.TEXTURE_2D,buffer.texture);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,tw,th,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER,buffer.framebuffer);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,buffer.texture,0);
+          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('Filter framebuffer unavailable');
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       }
-      if(mobileFilterGpuFailed)continue;
-      mobileFilterGpu??=mobileCreateFilterGpu();const{surface,gl,program,texture}=mobileFilterGpu;
-      if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
-      gl.viewport(0,0,w,h);gl.useProgram(program);gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
-      gl.uniform1i(gl.getUniformLocation(program,'mode'),{MONO:0,INVERT:1,BLOOM:2,MOSAIC:6,SCANLINE:7,GLITCH:8,CHROMATIC:11,FISHEYE:12,RADIAL_BLUR:13}[filter.kind]??-1);
-      gl.uniform1f(gl.getUniformLocation(program,'amount'),filter.strength/100);
-      gl.uniform2f(gl.getUniformLocation(program,'texel'),1/w,1/h);
-      gl.uniform1f(gl.getUniformLocation(program,'time'),testPlay.active?testSongSeconds():beat);
-      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);g.drawImage(surface,0,0,w,h);
+      gl.viewport(0,0,tw,th);gl.useProgram(program);
+      gl.uniform1i(uniforms.image,0);gl.uniform2f(uniforms.texel,1/tw,1/th);
+      gl.uniform1f(uniforms.opacity,1);
+      gl.uniform1f(uniforms.time,testPlay.active?testSongSeconds():beat);
+      if(tw!==w||th!==h){const inputContext=inputCanvas.getContext('2d');inputContext.clearRect(0,0,tw,th);inputContext.drawImage(canvas,0,0,tw,th);}
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tw===w&&th===h?canvas:inputCanvas);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+      let input=texture;
+      for(let i=0;i<effects.length;i++){
+        const filter=effects[i],output=buffers[i%2];
+        gl.bindFramebuffer(gl.FRAMEBUFFER,output.framebuffer);gl.bindTexture(gl.TEXTURE_2D,input);
+        gl.uniform1i(uniforms.mode,{MONO:0,INVERT:1,BLOOM:2,MOSAIC:6,SCANLINE:7,GLITCH:8,BRIGHTNESS:9,CHROMATIC:11,FISHEYE:12,RADIAL_BLUR:13}[filter.kind]??-1);
+        gl.uniform1f(uniforms.amount,filter.strength/100);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);input=output.texture;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,input);
+      gl.uniform1i(uniforms.mode,-1);gl.uniform1f(uniforms.amount,0);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      if(background)g.drawImage(surface,0,0,w,h);
+      else{
+        surface.style.display='block';
+        surface.style.mixBlendMode='normal';
+        if(afterimage?.strength||mobileGpuTrail)mobileCompositeGpuTrail(gpu,input,afterimage?.strength||0,testSongSeconds());
+      }
     }
-    mobileApplyAfterimage(canvas,afterimage?.strength||0,background);
-  }catch(error){mobileFilterGpuFailed=true;mobileStatus('フィルター描画エラー: '+error.message);}
+    if(background||mobileFilterGpuFailed)mobileApplyAfterimage(canvas,afterimage?.strength||0,background);
+  }catch(error){mobileFilterGpuFailed=true;if(!background&&mobileFilterGpu)mobileFilterGpu.surface.style.display='none';mobileStatus('フィルター描画エラー: '+error.message);}
   finally{g.restore();}
 }
 
