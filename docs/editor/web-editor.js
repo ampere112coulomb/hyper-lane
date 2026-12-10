@@ -7,6 +7,22 @@ function webChoose(accept,multiple=false,directory=false){return new Promise(res
  picker.onchange=()=>{const files=Array.from(picker.files||[]);picker.remove();resolve(files);};picker.oncancel=()=>{picker.remove();resolve([]);};picker.click();
 });}
 async function webDecode(bytes){if(!audioCtx||audioCtx.state==='closed'){audioCtx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});bgmGainNode=null;seGainNode=null;}const {decodeAudio}=await import('../play/decoder.mjs');return decodeAudio(audioCtx,bytes);}
+function webExtendShortSE(buffer){
+ const frames=buffer.length,rate=buffer.sampleRate,channels=buffer.numberOfChannels;
+ if(!frames||frames>=Math.floor(rate*.035))return buffer;
+ const length=Math.max(frames,Math.floor(rate*.045));
+ const extended=audioCtx.createBuffer(channels,length,rate);
+ for(let channel=0;channel<channels;channel++){
+  const source=buffer.getChannelData(channel),target=extended.getChannelData(channel);
+  target.set(source);
+  for(let frame=frames;frame<length;frame++){
+   const seconds=(frame-frames)/rate;
+   const envelope=.42*Math.exp(-seconds/.012)*Math.min(1,seconds/.002);
+   target[frame]=source[(frame-frames)%frames]*envelope;
+  }
+ }
+ return extended;
+}
 async function webLoadAudio(file){if(!file)return;const generation=++webAudioGeneration;webStatus('音源を読み込み中…');try{
  const decoded=await webDecode(await file.arrayBuffer());if(generation!==webAudioGeneration)return;
  audioBuffer=decoded;document.getElementById('meta-song').value=file.name;document.getElementById('audio-label').textContent='曲: '+file.name;extractWaveform(decoded);markEditorDirty();webStatus('音源を読み込みました');
@@ -22,13 +38,14 @@ async function webMessage(data){switch(data.type){
  case 'open-chart':await webOpenFiles(await webChoose('.2d,.txt,text/plain,audio/*,.ogg,.wav,.mp3,.m4a',true));break;
  case 'open-audio':await webLoadAudio((await webChoose('audio/*,.ogg,.mp3,.wav,.m4a'))[0]);break;
  case 'save-chart':await webSave(data.text,data.filename);break;
- case 'load-se':try{const response=await fetch('SE.ogg');if(!response.ok)throw Error('SE取得失敗');seBuffer=await webDecode(await response.arrayBuffer());}catch(e){webStatus('SE読み込み失敗: '+e.message);}break;
+ case 'load-se':try{const response=await fetch('SE.ogg');if(!response.ok)throw Error('SE取得失敗');seBuffer=webExtendShortSE(await webDecode(await response.arrayBuffer()));document.getElementById('se-label').textContent='② SE（打鍵音）: SE.ogg (自動ロード完了)';}catch(e){webStatus('SE読み込み失敗: '+e.message);}break;
  case 'native-test':await audioCtx?.resume();startTestPlay(false);break;
  case 'native-video':alert('Web版ではMP4書き出しは未対応です。PC版エディタを使用してください。');break;
  case 'toggle-fullscreen':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen?.();break;
  case 'finish':location.href='../';break;
 }}
 document.addEventListener('DOMContentLoaded',()=>{
+ try{if(localStorage.getItem('hyperlane-editor-volume-se')===null)document.getElementById('volume-se').value='0.80';}catch{}
  loadAudioFile=input=>void webLoadAudio(input.files?.[0]);
  document.addEventListener('pointerdown',()=>{if(audioCtx&&audioCtx.state!=='running')void audioCtx.resume().catch(e=>webStatus(e.message));},true);
  const original=togglePlayback;togglePlayback=()=>{if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});void audioCtx.resume().catch(e=>webStatus(e.message));return original();};
