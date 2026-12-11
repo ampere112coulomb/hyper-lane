@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework><OutputType>Exe</OutputType>
     <ApplicationId>com.ampere112coulomb.hyperlane.editor</ApplicationId>
-    <ApplicationTitle>Hyper Lane Editor</ApplicationTitle><ApplicationDisplayVersion>0.3.3</ApplicationDisplayVersion><ApplicationVersion>19</ApplicationVersion>
+    <ApplicationTitle>Hyper Lane Editor</ApplicationTitle><ApplicationDisplayVersion>0.3.4</ApplicationDisplayVersion><ApplicationVersion>20</ApplicationVersion>
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion><RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <AndroidPackageFormats>apk</AndroidPackageFormats><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -13,4 +13,5 @@
     <AndroidAsset Include="../assets/SE.ogg" Link="SE.ogg" />
     <AndroidResource Include="../assets/hyper-lane-editor-icon.png" Link="Resources/drawable-nodpi/editor_icon.png" LogicalName="drawable-nodpi/editor_icon.png" />
   </ItemGroup>
+  <Target Name="RequireLauncherActivity" BeforeTargets="CoreCompile"><Error Condition="!Exists('MainActivity.cs')" Text="MainActivity.cs is required for the Android launcher." /></Target>
 </Project>
