@@ -61,7 +61,10 @@
             color: #fff; border: 1px solid #30363d;
             padding: 8px; border-radius: 6px; font-size: 13px; outline: none;
         }
-        #meta-link, #meta-difficulty-link { width:100%; min-height:72px; box-sizing:border-box; resize:vertical; }
+        .link-rows { display:flex; flex-direction:column; gap:5px; width:100%; }
+        .link-row { display:flex; gap:5px; min-width:0; }
+        .link-row input { flex:1; width:0; min-width:0; box-sizing:border-box; }
+        .link-row button { flex:0 0 34px; padding:0; font-size:18px; line-height:1; }
         button { cursor: pointer; font-weight: bold; transition: 0.1s;
         }
         button:hover { background: #30363d; border-color: var(--accent);
@@ -381,8 +384,9 @@
                 <input type="text" id="meta-song" value="audio.ogg" placeholder="audio.ogg" onchange="requestDifficultyAudio()">
             </div>
             <div class="control-group">
-                <label>リンク（全難易度共通・1行に1件）</label>
-                <textarea id="meta-link" rows="3" placeholder="https://..." onchange="syncToGame()"></textarea>
+                <label>リンク（全難易度共通）</label>
+                <div id="meta-link-rows" class="link-rows"></div>
+                <textarea id="meta-link" style="display:none"></textarea>
             </div>
             <div class="control-group">
                 <label>オフセット (ms)</label>
@@ -420,8 +424,9 @@
                 <input type="text" id="meta-difficulty-designer" value="" placeholder="空欄なら共通のデザイナー名" oninput="updateCurrentDesigner(this.value)">
                 <label>音源（この難易度）</label>
                 <input type="text" id="meta-difficulty-song" placeholder="空欄なら共通音源" onchange="updateDifficultyAudio()">
-                <label>リンク（この難易度・1行に1件）</label>
-                <textarea id="meta-difficulty-link" rows="3" placeholder="空欄なら共通リンク" onchange="updateDifficultyLink(this.value)"></textarea>
+                <label>リンク（この難易度）</label>
+                <div id="meta-difficulty-link-rows" class="link-rows"></div>
+                <textarea id="meta-difficulty-link" style="display:none"></textarea>
                 <label>オフセット（この難易度・ms）</label>
                 <input type="number" id="meta-difficulty-offset" step="any" placeholder="空欄なら共通設定" onchange="updateDifficultyAudio()">
                 <label>プレビュー開始拍（この難易度）</label>
@@ -2235,6 +2240,7 @@
         function refreshDifficultyAudioFields() {
             const data=chartData[currentDifficulty];
             document.getElementById('meta-difficulty-link').value=data.externalLink || '';
+            renderLinkRows('difficulty');
             for(const [suffix,key] of [['song','audio'],['offset','audioOffsetMs'],['preview-start','previewStart'],['preview-end','previewEnd']]) document.getElementById('meta-difficulty-'+suffix).value=data[key] ?? '';
         }
         function updateDifficultyAudio() {
@@ -2244,6 +2250,46 @@
         }
         function updateDifficultyLink(value) {
             recordUndo();chartData[currentDifficulty].externalLink=String(value).trim();syncToGame();
+        }
+        function linkField(kind) {
+            return document.getElementById(kind==='common'?'meta-link':'meta-difficulty-link');
+        }
+        function readLinkRows(kind) {
+            return [...document.querySelectorAll('#'+linkField(kind).id+'-rows .link-row input')].map(input=>input.value);
+        }
+        function commitLinkRows(kind) {
+            const value=readLinkRows(kind).join('\n');
+            linkField(kind).value=value;
+            if(kind==='common')syncToGame();
+            else updateDifficultyLink(value);
+        }
+        function renderLinkRows(kind) {
+            const field=linkField(kind),container=document.getElementById(field.id+'-rows');
+            const values=field.value.split(/\r?\n/);
+            container.replaceChildren();
+            values.forEach((value,index)=>{
+                const row=document.createElement('div');row.className='link-row';
+                const input=document.createElement('input');
+                input.type='text';input.inputMode='url';input.placeholder=kind==='common'?'https://...':'空欄なら共通リンク';
+                input.setAttribute('aria-label',(kind==='common'?'共通':'難易度別')+'リンク '+(index+1));
+                input.value=value;
+                input.addEventListener('input',()=>{field.value=readLinkRows(kind).join('\n');});
+                input.addEventListener('change',()=>commitLinkRows(kind));
+                const button=document.createElement('button');button.type='button';
+                button.textContent=index===0?'＋':'－';
+                button.setAttribute('aria-label',index===0?'リンク欄を追加':'このリンク欄を削除');
+                if(index===0)button.disabled=values.length>=10;
+                button.addEventListener('click',()=>{
+                    const current=readLinkRows(kind);
+                    if(index===0){if(current.length>=10)return;current.push('');}
+                    else current.splice(index,1);
+                    field.value=current.join('\n');
+                    if(kind==='common')syncToGame();else updateDifficultyLink(field.value);
+                    renderLinkRows(kind);
+                    if(index===0)container.querySelector('.link-row:last-child input')?.focus();
+                });
+                row.append(input,button);container.append(row);
+            });
         }
         function chartExternalLink(value) {
             const text=String(value || '').trim();if(!text)return '';
@@ -4552,6 +4598,7 @@
                 });
 
                 document.getElementById('meta-difficulty').value = currentDifficulty;
+                renderLinkRows('common');
                 switchDifficulty(currentDifficulty, false);
                 clearUndoHistory();
                 if (!window.chrome?.webview) alert(`「${fileName}」をインポートしました！`);
@@ -5248,6 +5295,7 @@
         function applyEditorMetaFromBackup(meta) {
             if (!meta) return;
             Object.keys(meta).forEach(id => { const el = document.getElementById(id); if (el) el.value = meta[id]; });
+            renderLinkRows('common');
         }
 
         function createEditorBackupPayload() {
@@ -5370,6 +5418,7 @@
         window.onload = function() {
             loadEditorVolumes();
             initEditor();
+            renderLinkRows('common');
             installEditorSafetyGuards();
             installMetadataFileDrops();
             // Web: no automatic backup restore.
