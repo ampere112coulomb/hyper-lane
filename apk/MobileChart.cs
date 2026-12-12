@@ -117,13 +117,15 @@ internal sealed class MobileChart
                                     timing.SigChanges.Add((beat, sig));
                                 else if (parts[1].Equals("NS", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    string[] spec = parts[2].Split(',', StringSplitOptions.TrimEntries);
+                                    string nsSpec = parts[2];
+                                    HyperLane.EasingCurve? easing = HyperLane.EasingCurve.Extract(ref nsSpec);
+                                    string[] spec = nsSpec.Split(',', StringSplitOptions.TrimEntries);
                                     if (spec.Length is 1 or 3 && Number(spec[0], out double ns) && ns >= 0)
                                     {
-                                        if (spec.Length == 1) timing.NsChanges.Add(new MobileNsChange(beat, ns, 1, 0));
+                                        if (spec.Length == 1) timing.NsChanges.Add(new MobileNsChange(beat, ns, 1, 0, easing));
                                         else if (int.TryParse(spec[1], out int mode) && mode is >= 1 and <= 3 &&
                                                  Number(spec[2], out double duration) && duration is >= 0 and <= 32)
-                                            timing.NsChanges.Add(new MobileNsChange(beat, ns, mode, duration));
+                                            timing.NsChanges.Add(new MobileNsChange(beat, ns, mode, duration, easing));
                                     }
                                 }
                                 else if (activeLayer != 1) continue;
@@ -392,24 +394,26 @@ internal sealed class MobileChart
     {
         double from = 1, to = 1, start = 0, duration = 0;
         int mode = 1;
+        HyperLane.EasingCurve? easing = null;
         foreach (MobileNsChange change in diff.NsChanges)
         {
             if (change.Beat > beat) break;
-            from = NsAt(from, to, start, duration, mode, change.Beat);
+            from = NsAt(from, to, start, duration, mode, change.Beat, easing);
             to = change.Value;
             start = change.Beat;
             duration = change.Duration;
             mode = change.Mode;
+            easing = change.Easing;
             if (duration <= 0) from = to;
         }
-        return NsAt(from, to, start, duration, mode, beat);
+        return NsAt(from, to, start, duration, mode, beat, easing);
     }
 
-    private static double NsAt(double from, double to, double start, double duration, int mode, double beat)
+    private static double NsAt(double from, double to, double start, double duration, int mode, double beat, HyperLane.EasingCurve? easing)
     {
         if (duration <= 0) return to;
         double t = Math.Clamp((beat - start) / duration, 0, 1);
-        t = mode switch { 2 => t * t * t, 3 => 1 - Math.Pow(1 - t, 3), _ => t };
+        t = easing?.Apply(t) ?? mode switch { 2 => t * t * t, 3 => 1 - Math.Pow(1 - t, 3), _ => t };
         return from + (to - from) * t;
     }
 }
@@ -449,7 +453,7 @@ internal sealed class MobileDifficulty
     public List<(double Start, double End)> FeverSections { get; } = new();
 }
 
-internal readonly record struct MobileNsChange(double Beat, double Value, int Mode, double Duration);
+internal readonly record struct MobileNsChange(double Beat, double Value, int Mode, double Duration, HyperLane.EasingCurve? Easing = null);
 internal readonly record struct MobileVisibilityChange(double Beat, double Opacity, double Duration);
 internal static class MobileLaneTransparency
 {
