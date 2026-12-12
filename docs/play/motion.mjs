@@ -1,7 +1,21 @@
 // Android camera basis, 26-degree vertical field of view and near-plane clipping.
 import {clamp} from './core.mjs';
 export const ease=(t,mode)=>mode===2||mode==='EASE_IN'?t*t*t:mode===3||mode==='EASE_OUT'?1-(1-t)**3:t;
-export function scalarAt(events,beat,initial=1){let from=initial,to=initial,start=0,duration=0,mode=1;const at=b=>from+(to-from)*ease(duration<=0?1:clamp((b-start)/duration,0,1),mode);for(const e of events){if(e.beat>beat)break;from=at(e.beat);to=e.value;start=e.beat;duration=e.duration||0;mode=e.mode||1;}return at(beat);}
+function curveAt(curve,t){
+  if(!curve||t<=0||t>=1)return t;
+  const p=curve.points;
+  if(curve.kind==='points'){
+    let i=2;while(i<p.length-2&&p[i]<t)i+=2;
+    const ax=p[i-2],ay=p[i-1],bx=p[i],by=p[i+1],span=bx-ax,u=(t-ax)/span,previous=Math.max(0,i-4),next=Math.min(p.length-2,i+2);
+    const m0=(by-p[previous+1])/(bx-p[previous]),m1=(p[next+1]-ay)/(p[next]-ax);
+    const y=(2*u*u*u-3*u*u+1)*ay+(u*u*u-2*u*u+u)*span*m0+(-2*u*u*u+3*u*u)*by+(u*u*u-u*u)*span*m1;
+    return clamp(y,Math.min(ay,by),Math.max(ay,by));
+  }
+  const bezier=(v,a,b)=>3*(1-v)*(1-v)*v*a+3*(1-v)*v*v*b+v*v*v;
+  let lo=0,hi=1;for(let i=0;i<24;i++){const mid=(lo+hi)/2;if(bezier(mid,p[0],p[2])<t)lo=mid;else hi=mid;}
+  return bezier((lo+hi)/2,p[1],p[3]);
+}
+export function scalarAt(events,beat,initial=1){let from=initial,to=initial,start=0,duration=0,mode=1,curve=null;const at=b=>from+(to-from)*(curve?curveAt(curve,duration<=0?1:clamp((b-start)/duration,0,1)):ease(duration<=0?1:clamp((b-start)/duration,0,1),mode));for(const e of events){if(e.beat>beat)break;from=at(e.beat);to=e.value;start=e.beat;duration=e.duration||0;mode=e.mode||1;curve=e.curve||null;}return at(beat);}
 export function laneTransparencyAt(events,beat,lanes){
   const from=Array(lanes).fill(0),to=Array(lanes).fill(0);let start=0,duration=0;
   for(const e of events){if(e.beat>beat)break;const progress=duration<=0?1:clamp((e.beat-start)/duration,0,1);for(let i=0;i<lanes;i++){from[i]+=(to[i]-from[i])*progress;to[i]=e.targets[i];}start=e.beat;duration=e.duration;}

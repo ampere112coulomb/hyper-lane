@@ -3,6 +3,21 @@ import {parseChart,Timing,Session,Profile,filterAt,grade,assetURL} from '../docs
 import {Projection,lineAt,scalarAt,touchLane} from '../docs/play/motion.mjs';
 import {parseDan,DanRun,meters} from '../docs/play/dan.mjs';
 {
+const chart=parseChart('TITLE: Layer NS curve\nBPM: 120\nDIFFICULTY: EASY\nLANES: 4\nCHANGE: 0,NS,2,1,4\nLAYER: 2\nCHANGE: 0,BPM,240\nCHANGE: 0,BS,3\nCHANGE: 0,NS,4,1,4|P:0:0:0.5:0.2:1:1\nCHANGE: 0,SIG,3/4\n4,1');
+const d=chart.difficulties[0],layer=d.layers[2];
+assert.equal(layer.ns.length,1);
+assert.equal(layer.ns[0].duration,4);
+assert.equal(layer.sig.length,1);
+assert.equal(scalarAt(layer.ns,2),1.6);
+assert.equal(scalarAt(d.ns,2),1.5);
+assert.equal(layer.timing.seconds(4),1);
+assert.equal(layer.timing.scroll(4),6);
+assert.equal(d.notes[0].startSeconds,1);
+const bezier=parseChart('BPM: 120\nDIFFICULTY: EASY\nCHANGE: 0,NS,4,1,4|E:0:0:1:1\n1,1').difficulties[0];
+assert.ok(Math.abs(scalarAt(bezier.ns,2)-2.5)<1e-6);
+console.log('PASS Web layer NS easing, BPM, BS, SIG and independent base layer');
+}
+{
 const advanced=parseChart('TITLE: Motion\nBPM: 120\nDIFFICULTY: MASTER\nCHANGE: 0,CAMERA_ADV,(0,2.5,-6),(90,0,0)1,0\nCHANGE: 0,JUDGE_LINE,0;50;0;50,4,EASE_OUT\nCHANGE: 0,NS,2,2,4\nCHANGE: 0,UI_VIS,0,4\nFEVER: 0.5-4.5\nLAYER: 2\nCHANGE: 0,BPM,240\nCHANGE: 1,BS,0\n2,1');
 const ad=advanced.difficulties[0];assert.equal(ad.notes[0].startSeconds,.5);assert.equal(ad.fever[0].start,.5);assert.ok(new Projection(ad.camera,2).forward.every(Number.isFinite));assert.equal(lineAt(ad.lines,4,4)[1],50);assert.equal(scalarAt(ad.ns,2),1.125);assert.equal(scalarAt(ad.uiVisibility,4),0);assert.equal(touchLane(4,10,700,1920,1080,50),null);assert.equal(touchLane(4,50,700,1920,1080,50),1);
 assert.equal(meters({badMissMaxExclusive:20},[0,0,0,2,3],[])[0].number,'15');assert.equal(meters({badMissMaxExclusive:20},[0,0,0,10,10],[])[0].passed,false);

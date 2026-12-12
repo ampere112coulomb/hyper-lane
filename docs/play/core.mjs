@@ -92,7 +92,20 @@ export function parseChart(text){
     for(const e of d.events){const p=e.spec,k=e.kind,values=p.map(Number),target=layerTiming(e.layer),raw=p.join(',');
       if(e.layer!==1&&k==='BPM'){if(values[0]>0)target.bpm.push({beat:e.beat,value:values[0]});continue;}
       if(e.layer!==1&&k==='BS'){if(Number.isFinite(values[0]))target.bs.push({beat:e.beat,value:values[0]});continue;}
-      if(k==='NS'){target.ns.push({beat:e.beat,value:values[0],mode:values[1]||1,duration:values[2]||0});continue;}
+      if(k==='NS'){
+        const marker=raw.lastIndexOf('|P:')>=0?raw.lastIndexOf('|P:'):raw.lastIndexOf('|E:');
+        const spec=(marker<0?raw:raw.slice(0,marker)).split(',').map(Number);
+        let curve=null;
+        if(marker>=0){
+          const numbers=raw.slice(marker+3).split(':').map(Number),points=raw.slice(marker,marker+3)==='|P:';
+          const valid=points?numbers.length>=4&&numbers.length<=64&&numbers.length%2===0&&numbers.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&numbers[0]===0&&numbers[1]===0&&numbers.at(-2)===1&&numbers.at(-1)===1&&numbers.every((v,i)=>i%2||i===0||v>numbers[i-2]):numbers.length===4&&numbers.every(Number.isFinite)&&numbers[0]>=0&&numbers[0]<=1&&numbers[2]>=0&&numbers[2]<=1&&numbers[1]>=-2&&numbers[1]<=2&&numbers[3]>=-2&&numbers[3]<=2;
+          if(!valid){d.unsupported.push('不正なNSイージング');continue;}
+          curve={kind:points?'points':'bezier',points:numbers};
+        }
+        if((spec.length===1||spec.length===3)&&Number.isFinite(spec[0])&&spec[0]>=0&&(spec.length===1||(Number.isInteger(spec[1])&&spec[1]>=1&&spec[1]<=3&&Number.isFinite(spec[2])&&spec[2]>=0&&spec[2]<=32)))target.ns.push({beat:e.beat,value:spec[0],mode:spec[1]||1,duration:spec[2]||0,curve});
+        else d.unsupported.push('不正なNS');
+        continue;
+      }
       if(k==='SIG'){const [a,b]=p[0].split('/').map(Number);if(a>0&&b>0)target.sig.push({beat:e.beat,value:a*4/b,label:p[0]});continue;}
       if(e.layer!==1)continue;
       if(['BPM','BS','FILTER','GLITCH'].includes(k))continue;
