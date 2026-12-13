@@ -150,8 +150,8 @@ internal sealed class MobileChart
                                 {
                                     string spec = parts[2];
                                     var curve = HyperLane.EasingCurve.Extract(ref spec);
-                                    if (HyperLane.JudgementLineMotion.TryParse(beat, spec, out var line))
-                                        difficulty.JudgementLineChanges.Add(line with { Easing = curve });
+                                    if (HyperLane.JudgementLineMotion.TryParse(beat, spec, out var lineChange))
+                                        difficulty.JudgementLineChanges.Add(lineChange with { Easing = curve });
                                 }
                                 else if (parts[1].Equals("CAMERA", StringComparison.OrdinalIgnoreCase) &&
                                          CameraSpec(parts[2], out MobileCameraChange camera))
