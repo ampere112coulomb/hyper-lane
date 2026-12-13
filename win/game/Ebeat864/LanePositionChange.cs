@@ -22,6 +22,7 @@ internal static class LanePositionMotion
         double[] x = new double[lanes], y = new double[lanes];
         for (int lane = 0; lane < lanes; lane++)
         {
+            if (values[lane] == "_") { x[lane] = double.NaN; continue; }
             string[] pair = values[lane].Split(':', StringSplitOptions.TrimEntries);
             if (pair.Length != 2 ||
                 !double.TryParse(pair[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x[lane]) ||
@@ -35,33 +36,31 @@ internal static class LanePositionMotion
 
     internal static void Evaluate(List<LanePositionChange> changes, double beat, Span<double> x, Span<double> y)
     {
-        x.Clear(); y.Clear();
-        double[] fromX = new double[x.Length], fromY = new double[y.Length];
-        LanePositionChange? active = null;
-        foreach (LanePositionChange change in changes)
-        {
-            if (change.Beat > beat) break;
-            Advance(active, fromX, fromY, x, y, change.Beat);
-            x.CopyTo(fromX); y.CopyTo(fromY);
-            active = change;
-        }
-        Advance(active, fromX, fromY, x, y, beat);
-    }
-
-    private static void Advance(LanePositionChange? active, double[] fromX, double[] fromY, Span<double> x, Span<double> y, double beat)
-    {
-        if (active is not LanePositionChange change) return;
-        double progress = change.Duration > 0 ? Math.Clamp((beat - change.Beat) / change.Duration, 0, 1) : 1;
-        progress = change.Easing?.Apply(progress) ?? (change.Motion switch
-        {
-            "EASE_IN" => progress * progress * progress,
-            "EASE_OUT" => 1 - Math.Pow(1 - progress, 3),
-            _ => progress
-        });
         for (int lane = 0; lane < x.Length; lane++)
         {
-            x[lane] = fromX[lane] + (change.X[lane] - fromX[lane]) * progress;
-            y[lane] = fromY[lane] + (change.Y[lane] - fromY[lane]) * progress;
+            double fromX = 0, fromY = 0;
+            LanePositionChange? active = null;
+            foreach (var next in changes)
+            {
+                if (next.Beat > beat) break;
+                if (lane >= next.X.Length || double.IsNaN(next.X[lane])) continue;
+                Advance(active, lane, next.Beat, ref fromX, ref fromY);
+                active = next;
+            }
+            Advance(active, lane, beat, ref fromX, ref fromY);
+            x[lane] = fromX;
+            y[lane] = fromY;
         }
+    }
+
+    private static void Advance(LanePositionChange? active, int lane, double beat, ref double x, ref double y)
+    {
+        if (active is not LanePositionChange change) return;
+        double t = change.Duration > 0 ? Math.Clamp((beat-change.Beat)/change.Duration, 0, 1) : 1;
+        t = change.Easing?.Apply(t) ?? (change.Motion switch {
+            "EASE_IN" => t*t*t, "EASE_OUT" => 1-Math.Pow(1-t,3), _ => t
+        });
+        x += (change.X[lane]-x)*t;
+        y += (change.Y[lane]-y)*t;
     }
 }

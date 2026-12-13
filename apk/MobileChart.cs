@@ -146,9 +146,13 @@ internal sealed class MobileChart
                                     if (HyperLane.LanePositionMotion.TryParse(beat, positionSpec, difficulty.Lanes, easing, out var position))
                                         difficulty.LanePositionChanges.Add(position);
                                 }
-                                else if (parts[1].Equals("JUDGE_LINE", StringComparison.OrdinalIgnoreCase) &&
-                                    HyperLane.JudgementLineMotion.TryParse(beat, parts[2], out var lineChange))
-                                    difficulty.JudgementLineChanges.Add(lineChange);
+                                else if (parts[1].Equals("JUDGE_LINE", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string spec = parts[2];
+                                    var curve = HyperLane.EasingCurve.Extract(ref spec);
+                                    if (HyperLane.JudgementLineMotion.TryParse(beat, spec, out var line))
+                                        difficulty.JudgementLineChanges.Add(line with { Easing = curve });
+                                }
                                 else if (parts[1].Equals("CAMERA", StringComparison.OrdinalIgnoreCase) &&
                                          CameraSpec(parts[2], out MobileCameraChange camera))
                                     difficulty.CameraChanges.Add(camera with { Beat = beat });

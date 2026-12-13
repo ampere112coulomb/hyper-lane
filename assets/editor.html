@@ -576,6 +576,7 @@
         </div>
 
         <div id="editor-container">
+            <section id="position-tab" hidden style="position:absolute;inset:0;z-index:12;background:#090f1d;color:#d8efff"><div style="height:40px;display:flex;align-items:center;gap:12px"><button type="button" onclick="closePositionTab()">← 譜面へ戻る</button><strong id="position-title"></strong></div><div style="height:calc(100% - 40px);overflow:auto"><canvas id="position-canvas" style="touch-action:none;display:block;max-width:none"></canvas></div></section>
             <div id="canvas-wrapper">
                 <canvas id="editor-canvas"></canvas>
                 <canvas id="minimap-canvas" width="40"></canvas>
@@ -1155,7 +1156,10 @@
             const mode=String(parts[2]).trim().toUpperCase();
             return {positions,duration:Number.isFinite(duration)?Math.max(0,duration):0,mode:['RAMP','EASE_OUT','EASE_IN'].includes(mode)?mode:'INSTANT'};
         }
-        function judgementLinePositionsAt(beat, events, lanes=TOTAL_LANES) {
+        function judgementLinePositionsAt(beat,events,lanes=TOTAL_LANES,grouped=false){
+            if(!grouped && events.some(e=>laneValuesOf(e).includes('_'))){
+                return Array.from({length:lanes},(_,i)=>judgementLinePositionsAt(beat,events.filter(e=>laneValuesOf(e)[i]!=='_'),lanes,true)[i]);
+            }
             let positions=Array(lanes).fill(0),from=positions.slice(),active=null;
             const advance=at=>{
                 if(!active)return;
@@ -1208,7 +1212,10 @@
             const duration=Number(beats),mode=String(motion).trim().toUpperCase();
             return {positions,duration:Number.isFinite(duration)?Math.max(0,Math.min(32,duration)):0,mode:['RAMP','EASE_IN','EASE_OUT'].includes(mode)?mode:'RAMP'};
         }
-        function lanePositionAtBeat(beat,events,lanes=TOTAL_LANES){
+        function lanePositionAtBeat(beat,events,lanes=TOTAL_LANES,grouped=false){
+            if(!grouped && events.some(e=>laneValuesOf(e).includes('_'))){
+                return Array.from({length:lanes},(_,i)=>lanePositionAtBeat(beat,events.filter(e=>laneValuesOf(e)[i]!=='_'),lanes,true)[i]);
+            }
             let positions=Array.from({length:lanes},()=>[0,0]),from=positions.map(pair=>pair.slice()),active=null;
             const advance=at=>{
                 if(!active)return;
@@ -1238,6 +1245,62 @@
             const duration=Number(document.getElementById('lane-position-duration').value);
             if(pairs.some(pair=>pair.some(v=>!Number.isFinite(v)||Math.abs(v)>10))||!Number.isFinite(duration)||duration<0||duration>32){alert('X・Yは -10～10、拍数は 0～32 で入力してください。');return null}
             return pairs.map(pair=>pair.join(':')).join(';')+','+duration+','+document.getElementById('lane-position-mode').value;
+        }
+        function laneValuesOf(event){return String(event.val).split(',')[0].split(';')}
+        function writeLaneValue(raw,index,value){const parts=String(raw).split(',');const lanes=parts[0].split(';');lanes[index]=value;parts[0]=lanes.join(';');return parts.join(',')}
+        function removeLanePart(event,index){
+            const remaining=writeLaneValue(event.val,index,'_');
+            if(remaining.split(',')[0].split(';').every(value=>value==='_'))changeEvents.splice(changeEvents.indexOf(event),1);
+            else event.val=remaining;
+        }
+
+        let detailLane=null, positionTabType=null;
+        function openPositionTab(type){
+            if(currentLayer!==1){alert('レイヤー1で設定してください');return}
+            positionTabType=type;
+            document.getElementById('position-title').textContent=type==='LANE_POS'?'レーン座標':'判定線の位置';
+            document.getElementById('position-tab').hidden=false;
+            drawPositionTab();
+        }
+        function closePositionTab(){positionTabType=null;document.getElementById('position-tab').hidden=true}
+        function drawPositionTab(){
+            if(!positionTabType)return;
+            const surface=document.getElementById('position-canvas'),parent=surface.parentElement;
+            const w=48+TOTAL_LANES*68,h=Math.max(100,parent.clientHeight);
+            if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
+            const g=surface.getContext('2d');g.fillStyle='#090f1d';g.fillRect(0,0,w,h);
+            const y=b=>beatToY(b)+h-canvas.height;
+            const upper=Math.ceil(yToBeat(canvas.height-h+32));
+            const lower=Math.max(0,Math.floor(yToBeat(canvas.height)));
+            for(let i=0;i<TOTAL_LANES;i++){
+                const x=48+i*68;g.fillStyle='#0c1b2e';g.fillRect(x,0,62,h);g.strokeStyle='#287aaa';g.strokeRect(x+.5,.5,61,h);
+                for(let n=lower*4;n<=upper*4;n++){const py=y(n/4);g.fillStyle=n%4?'#203951':'#42627c';g.fillRect(x,py,62,1);if(!i && n%4===0){g.fillStyle='#aad2e5';g.fillText(n/4,3,py-2)}}
+            }
+            for(const e of changeEvents.filter(e=>e.type===positionTabType)){
+                const end=y(e.beat+Number(String(e.val).split(',')[1])),start=y(e.beat);
+                if(end>h||start<32)continue;
+                laneValuesOf(e).forEach((v,i)=>{if(v==='_')return;const x=48+i*68;g.fillStyle='#5ca7d5';g.fillRect(x+2,end,58,Math.max(12,start-end));g.fillStyle='#101421';g.fillText(v,x+6,end+10)});
+            }
+            g.fillStyle='#101b2c';g.fillRect(0,0,w,32);g.fillStyle='#8bd8fc';for(let i=0;i<TOTAL_LANES;i++)g.fillText('レーン '+(i+1),52+i*68,20);
+        }
+        function positionTabClick(x,y){
+            const i=Math.floor((x-48)/68);if(i<0||i>=TOTAL_LANES||(x-48)%68>=62||y<32)return;
+            const h=document.getElementById('position-canvas').height;
+            const beat=Math.max(0,getSnappedBeat(yToBeat(y+canvas.height-h)));
+            const event=changeEvents.slice().reverse().find(e=>e.type===positionTabType && laneValuesOf(e)[i]!==undefined && laneValuesOf(e)[i]!=='_' && (Math.abs(e.beat-beat)<.000001|| (y>=beatToY(e.beat+Number(String(e.val).split(',')[1]))+h-canvas.height && y<=beatToY(e.beat)+h-canvas.height+8)));
+            const judge=positionTabType==='JUDGE_LINE';
+            (judge?openJudgementLineDialog:openLanePositionDialog)(beat,event);
+            detailLane=i;
+            Array.from(document.getElementById(judge?'judgement-line-inputs':'lane-position-inputs').children).forEach((row,k)=>{if(k!==i)row.style.display='none'});
+        }
+        {
+            const surface=document.getElementById('position-canvas');let drag=null;
+            surface.addEventListener('wheel',e=>{e.preventDefault();viewBeat=Math.max(0,viewBeat-e.deltaY/BEAT_HEIGHT);drawPositionTab()},{passive:false});
+            surface.oncontextmenu=e=>e.preventDefault();
+            surface.onpointerdown=e=>{if(e.button!==0&&e.button!==2)return;surface.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientY,left:surface.parentElement.scrollLeft,moved:e.button===2}};
+            surface.onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved){viewBeat=Math.max(0,viewBeat+(e.clientY-drag.last)/BEAT_HEIGHT);surface.parentElement.scrollLeft=drag.left+drag.x-e.clientX;drag.last=e.clientY;drawPositionTab()}};
+            surface.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const tap=!drag.moved;drag=null;if(tap){const r=surface.getBoundingClientRect();positionTabClick((e.clientX-r.left)*surface.width/r.width,(e.clientY-r.top)*surface.height/r.height)}};
+            surface.onpointercancel=()=>{drag=null};
         }
         function openLanePositionDialog(beat,event=null){
             if(currentLayer!==1){alert('レーン座標はレイヤー1で設定してください。');return}
@@ -1284,6 +1347,7 @@
         function legacyEasing(event){if(!event)return DEFAULT_EASINGS.linear;const type=event.type,val=String(event.val),mode=type==='JUDGE_LINE'||type==='LANE_POS'?val.split(',').at(-1):type==='NS'?val.split(',')[1]:type==='CAMERA'||type==='CAMERA_ADV'?parseCameraPreviewValue(val)?.mode:1;return mode==='EASE_IN'||mode===2||mode==='2'?Array.from({length:17},(_,i)=>[i/16,(i/16)**3]):mode==='EASE_OUT'||mode===3||mode==='3'?Array.from({length:17},(_,i)=>[i/16,1-(1-i/16)**3]):DEFAULT_EASINGS.linear}
         function setDialogEasing(event){installEasingCanvas();refreshEasingPresets();setEasing(event?.easing||legacyEasing(event));document.getElementById('easing-name').value=''}
         function parseChangeValue(type, rawValue) {
+            if((type==='LANE_POS'||type==='JUDGE_LINE') && String(rawValue).split(',')[0].split(';').includes('_'))return String(rawValue).trim();
             if(type==='LANE_POS'){const laneCount=String(rawValue).split(',')[0].split(';').length;const spec=parseLanePositionSpec(rawValue,Math.max(1,Math.min(12,laneCount)));return spec.positions.map(pair=>pair.join(':')).join(';')+','+spec.duration+','+spec.mode;}
             if(type==='LANE_FOLD'){const spec=parseLaneFoldSpec(rawValue);return `${spec.target},${spec.duration}`;}
             if(type==='JUDGE_LINE'){const spec=parseJudgementLineSpec(rawValue);return spec.positions.join(';')+','+spec.duration+','+spec.mode;}
@@ -2956,7 +3020,7 @@
                 if(mouseX>=sigLaneX&&mouseX<=sigLaneX+SIG_LANE_WIDTH){
                     const hit=findEffectEventAt(mouseX,mouseY);
                     if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection()}
-                    openLanePositionDialog(snappedBeat,hit);return;
+                    openPositionTab('LANE_POS');return;
                 }
                 if(mouseX>=bpmLaneX&&mouseX<=bpmLaneX+BPM_LANE_WIDTH){
                     const hit=findEffectEventAt(mouseX,mouseY);
@@ -2990,7 +3054,7 @@
                 if(mouseX<=cameraLaneX+CAMERA_LANE_WIDTH){
                     const hit=findEffectEventAt(mouseX,mouseY);
                     if(hit){selectedCameraEvent=hit;selectedEffectEvents=[hit];updateSelection();}
-                    openJudgementLineDialog(snappedBeat,hit);
+                    openPositionTab('JUDGE_LINE');
                 }
                 return;
             }
@@ -3677,6 +3741,7 @@
         }
 
         function closeGimmickDialog() {
+            detailLane=null;
             document.getElementById('dialog-overlay').style.display = 'none';
             document.getElementById('gimmick-dialog').style.display = 'none';
             document.getElementById('fever-dialog').style.display = 'none';
@@ -3689,7 +3754,7 @@
             const index = changeEvents.indexOf(editingCameraEvent);
             if (index < 0) return;
             recordUndo();
-            changeEvents.splice(index, 1);
+            if(detailLane!==null)removeLanePart(editingCameraEvent,detailLane);else changeEvents.splice(index, 1);
             selectedEffectEvents = [];
             selectedCameraEvent = null;
             updateGimmickList();
@@ -3714,7 +3779,19 @@
                 (type === 'LANE_VIS' || type === 'UI_VIS' || type === 'STAGE_VIS') ? `${document.getElementById('visibility-target').value},${Math.max(0,Math.min(32,parseFloat(document.getElementById('visibility-duration').value) || 0))}` :
                 type === 'NS' ? `${document.getElementById('ns-target').value},${document.getElementById('ns-mode').value},${document.getElementById('ns-duration').value}` :
                 type === 'FILTER' ? `${document.getElementById('filter-kind').value},${document.getElementById('filter-strength').value},${document.getElementById('filter-duration').value},${document.getElementById('filter-mode').value},${document.getElementById('filter-target').value}` : document.getElementById('dialog-val').value.trim();
-            const val = parseChangeValue(type, rawVal);
+            let val = parseChangeValue(type, rawVal);
+            if(detailLane===null && editingCameraEvent?.type===type && (type==='LANE_POS'||type==='JUDGE_LINE')){
+                laneValuesOf(editingCameraEvent).forEach((v,i)=>{if(v==='_')val=writeLaneValue(val,i,'_')});
+            }
+            if(detailLane!==null && (type==='JUDGE_LINE'||type==='LANE_POS')){
+                recordUndo();
+                const parts=String(val).split(','),laneValues=parts[0].split(';');
+                parts[0]=laneValues.map((v,i)=>i===detailLane?v:'_').join(';');
+                if(editingCameraEvent)removeLanePart(editingCameraEvent,detailLane);
+                const event={beat:activeDialogBeat,type,val:parts.join(','),easing};
+                changeEvents.push(event);selectedEffectEvents=[event];selectedCameraEvent=event;
+                updateGimmickList();updateSelection();closeGimmickDialog();return;
+            }
             if (editingCameraEvent) {
                 recordUndo();
                 editingCameraEvent.type = type;
@@ -3777,6 +3854,7 @@
         }
 
         function draw() {
+            if(positionTabType){drawPositionTab();return}
             updateNoteCount();
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             const selectedEffects = new Set(selectedEffectEvents);
