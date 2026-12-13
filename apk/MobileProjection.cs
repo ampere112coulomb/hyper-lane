@@ -231,15 +231,23 @@ internal static class MobileLaneFold
     internal static double At(MobileDifficulty diff, double beat)
     {
         double from = 0, target = 0, start = 0, duration = 0;
+        HyperLane.EasingCurve? easing = null;
+        double AtBeat(double at)
+        {
+            double progress = duration <= 0 ? 1 : Math.Clamp((at - start) / duration, 0, 1);
+            return from + (target - from) * (easing?.Apply(progress) ?? progress);
+        }
         foreach (var change in diff.LaneFoldChanges)
         {
             if (change.Beat > beat) break;
-            from += (target - from) * (duration <= 0 ? 1 : Math.Clamp((change.Beat - start) / duration, 0, 1));
-            target = change.Target; start = change.Beat; duration = change.Duration;
+            from = AtBeat(change.Beat);
+            target = change.Target;
+            start = change.Beat;
+            duration = change.Duration;
+            easing = change.Easing;
         }
-        return from + (target - from) * (duration <= 0 ? 1 : Math.Clamp((beat - start) / duration, 0, 1));
+        return AtBeat(beat);
     }
-
     internal static double CenterY(int lanes, double amount)
     {
         if (lanes < 3 || Math.Abs(amount) < 0.00001) return 0;

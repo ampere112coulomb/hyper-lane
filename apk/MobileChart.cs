@@ -131,12 +131,14 @@ internal sealed class MobileChart
                                 else if (activeLayer != 1) continue;
                                 else if (parts[1].Equals("LANE_FOLD", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    string[] fold = parts[2].Split(',', 2, StringSplitOptions.TrimEntries);
+                                    string foldSpec = parts[2];
+                                    var foldEasing = HyperLane.EasingCurve.Extract(ref foldSpec);
+                                    string[] fold = foldSpec.Split(',', 2, StringSplitOptions.TrimEntries);
                                     if (Number(fold[0], out double target) && target is >= -100 and <= 100 &&
                                         (fold.Length == 1 || Number(fold[1], out _)))
                                     {
                                         double duration = fold.Length == 1 ? 0 : double.Parse(fold[1], CultureInfo.InvariantCulture);
-                                        if (duration is >= 0 and <= 32) difficulty.LaneFoldChanges.Add((beat, target, duration));
+                                        if (duration is >= 0 and <= 32) difficulty.LaneFoldChanges.Add((beat, target, duration, foldEasing));
                                     }
                                 }
                                 else if (parts[1].Equals("LANE_POS", StringComparison.OrdinalIgnoreCase))
@@ -445,7 +447,7 @@ internal sealed class MobileDifficulty
     public List<MobileNote> Notes { get; } = new();
     public List<(double Beat, double Value)> BpmChanges { get; } = new();
     public List<(double Beat, double Value)> BsChanges { get; } = new();
-    public List<(double Beat, double Target, double Duration)> LaneFoldChanges { get; } = new();
+    public List<(double Beat, double Target, double Duration, HyperLane.EasingCurve? Easing)> LaneFoldChanges { get; } = new();
     public List<HyperLane.LanePositionChange> LanePositionChanges { get; } = new();
     public List<MobileNsChange> NsChanges { get; } = new();
     public List<(double Beat, double Length)> SigChanges { get; } = new();

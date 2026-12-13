@@ -130,6 +130,14 @@ export function parseChart(text){
         if(valid)d.lanePosition.push({beat:e.beat,pairs,duration,motion,curve});else d.unsupported.push('不正なレーン座標');continue;
       }
       if(k==='CAMERA'||k==='CAMERA_ADV'){const m=raw.match(k==='CAMERA'?/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/:/^\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*,\s*\(\s*([^,]+),\s*([^,]+),\s*([^\)]+)\)\s*([123])(?:\s*,\s*([^,]+))?\s*$/);if(m){const advanced=k==='CAMERA_ADV',a=m.slice(1).map(Number),pose=advanced?a.slice(0,6):[clamp(a[0],-4,4),clamp(a[1],.5,8),clamp(a[2],-20,-1),0,0,0];if(advanced){pose[0]=clamp(pose[0],-20,20);pose[1]=clamp(pose[1],-20,20);pose[2]=clamp(pose[2],-50,20);}d.camera.push({beat:e.beat,pose,mode:a[advanced?6:3],duration:clamp(Number.isFinite(a[advanced?7:4])?a[advanced?7:4]:1,0,32),advanced});}else d.unsupported.push('不正なカメラ');continue;}
+      if(k==='LANE_FOLD'){
+        const [plain,encoded]=raw.split('|'),[target,duration=0]=plain.split(',').map(Number);
+        const [kind,...points]=(encoded||'').split(':');
+        if(Number.isFinite(target)&&Math.abs(target)<=100&&duration>=0&&duration<=32){
+          (d.laneFold??=[]).push({beat:e.beat,value:target,duration,curve:encoded?{kind:kind==='P'?'points':'bezier',points:points.map(Number)}:null});
+        }
+        continue;
+      }
       d.unsupported.push(k);
     }
     // Fever belongs to the current difficulty, including events declared between layer blocks.
