@@ -14,7 +14,18 @@ internal sealed class MobileMenuAudio : IDisposable
         using var attrs = new AudioAttributes.Builder()!.SetUsage(AudioUsageKind.Game)!.SetContentType(AudioContentType.Sonification)!.Build();
         pool = new SoundPool.Builder()!.SetMaxStreams(3)!.SetAudioAttributes(attrs)!.Build()!;
         pool.LoadComplete += (_, e) => { if(e.Status==0)lock(ready)ready.Add(e.SampleId); };
-        for(int i=0;i<3;i++){using var asset=context.Assets!.OpenFd($"ui-se/Se{i+1}.wav");samples[i]=pool.Load(asset,1);}
+        for (int i = 0; i < samples.Length; i++)
+        {
+            try
+            {
+                using var asset = context.Assets!.OpenFd($"ui-se/Se{i + 1}.wav");
+                samples[i] = pool.Load(asset, 1);
+            }
+            catch (Java.IO.IOException error)
+            {
+                global::Android.Util.Log.Warn("HyperLane", error.ToString());
+            }
+        }
     }
     internal void Play(int cue,int volume)
     {
