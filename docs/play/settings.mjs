@@ -5,9 +5,17 @@ export const fields=[
   ['laneTransparency','レーンの透明度','visual',0,100,1],['backgroundBrightness','ゲーム背景の明るさ','visual',0,100,1],['previewBrightness','プレビュー背景の明るさ','visual',0,100,1],['startMargin','開始前の余白 ms','visual',0,5000,1],['feverBrightness','フィーバー演出の明るさ','visual',0,100,1],['preferVideo','MVを優先','visual','bool'],['keyBeamOpacity','キービームの透明度','visual',0,100,1],['keyBeamLength','キービームの長さ','visual',0,100,1],['laneCover','レーンカバー','visual',0,100,1]
 ];
 fields.push(['stageDecorations','レーン横の星座・3D装飾を表示','visual','bool']);
-export function sanitizeSettings(data){const out={stageDecorations:true};for(const [key,, ,min,max] of fields){if(min==='bool'){if(typeof data[key]==='boolean')out[key]=data[key];}else if(Number.isFinite(Number(data[key])))out[key]=clamp(Number(data[key]),min,max);}return out;}
+export function sanitizeSettings(data){const out={stageDecorations:true,fpsLimit:[60,90,120].includes(Number(data.fpsLimit))?Number(data.fpsLimit):0};for(const [key,, ,min,max] of fields){if(min==='bool'){if(typeof data[key]==='boolean')out[key]=data[key];}else if(Number.isFinite(Number(data[key])))out[key]=clamp(Number(data[key]),min,max);}return out;}
 export function setupSettings(profile,onChange,onError){const $=id=>document.getElementById(id);let tab='play',locked=false;
   function render(){const target=$('settings-fields');target.replaceChildren();target.hidden=tab==='preset';$('settings-presets').hidden=tab!=='preset';if(tab==='preset'){const container=$('settings-presets');container.replaceChildren();for(let i=0;i<3;i++){const row=document.createElement('div');row.textContent='プリセット '+(i+1);for(const [label,callback] of [['保存',()=>{profile.data.presets[i]={...profile.data.settings};save();}],['読み込み',()=>{const preset=profile.data.presets[i];if(preset){const auto=profile.data.settings.auto;Object.assign(profile.data.settings,sanitizeSettings(preset));if(locked)profile.data.settings.auto=auto;save();render();}}]]){const b=document.createElement('button');b.textContent=label;b.onclick=callback;row.append(b);}container.append(row);}return;}
+    if(tab==='visual'){
+      const label=document.createElement('label'),select=document.createElement('select');
+      label.textContent='FPS上限';
+      for(const fps of [0,60,90,120])select.add(new Option(fps===0?'無制限':String(fps),String(fps)));
+      select.value=String(profile.data.settings.fpsLimit||0);
+      select.onchange=()=>{profile.data.settings.fpsLimit=Number(select.value);save()};
+      label.append(select);target.append(label);
+    }
     for(const [key,title,group,min,max,step] of fields){if(group!==tab)continue;const label=document.createElement('label'),input=document.createElement('input'),value=document.createElement('span');label.append(document.createTextNode(title));input.id=key;input.type=min==='bool'?'checkbox':key==='offset'||key==='startMargin'?'number':'range';if(min==='bool')input.checked=profile.data.settings[key];else{input.min=min;input.max=max;input.step=step;input.value=profile.data.settings[key];value.textContent=input.value;}if(key==='auto')input.disabled=locked;input.oninput=()=>{const candidate=min==='bool'?input.checked:Number(input.value);if(min!=='bool'&&!Number.isFinite(candidate))return;profile.data.settings[key]=min==='bool'?candidate:clamp(candidate,min,max);value.textContent=String(profile.data.settings[key]);save();};label.append(input,value);target.append(label);}
   }
   function save(){if(!profile.save())onError(profile.error);onChange();}

@@ -588,13 +588,13 @@
         </div>
 
         <div id="editor-container">
-            <section id="position-tab" hidden style="position:absolute;inset:0;z-index:12;background:#090f1d;color:#d8efff"><div style="height:40px;display:flex;align-items:center;gap:12px"><button type="button" onclick="closePositionTab()">← 譜面へ戻る</button><strong id="position-title"></strong></div><div style="height:calc(100% - 40px);overflow:auto"><canvas id="position-canvas" style="touch-action:none;display:block;max-width:none"></canvas></div></section>
+            <section id="position-tab" hidden style="position:absolute;inset:0;z-index:12;background:#090f1d;color:#d8efff"><div style="height:40px;display:flex;align-items:center;gap:12px"><button type="button" onclick="closePositionTab()">← 譜面へ戻る</button><strong id="position-title"></strong><button type="button" id="position-select" aria-pressed="false">範囲選択</button></div><div style="height:calc(100% - 40px);overflow:auto"><canvas id="position-canvas" style="touch-action:none;display:block;max-width:none"></canvas></div></section>
             <div id="canvas-wrapper">
                 <canvas id="editor-canvas"></canvas>
                 <canvas id="minimap-canvas" width="40"></canvas>
             </div>
             <div id="filter-lane-tab">
-                <div id="filter-lane-tab-header"><button type="button" onclick="closeFilterLaneTab()">← 譜面へ戻る</button><strong>FILTER</strong><span>右ドラッグ: 上下移動　クリック: 編集　Shift+クリック: 追加</span></div>
+                <div id="filter-lane-tab-header"><button type="button" onclick="closeFilterLaneTab()">← 譜面へ戻る</button><strong>FILTER</strong><span>右ドラッグ: 上下移動　クリック: 編集　Shift+ドラッグ: 範囲選択</span></div>
                 <div id="filter-lane-tab-body"><canvas id="filter-lane-canvas"></canvas></div>
             </div>
         </div>
@@ -1050,7 +1050,11 @@
         const FILTER_LANE_COLOR = '#45b9ed';
         const FILTER_LANE_START = 44, FILTER_LANE_WIDTH = 48, FILTER_LANE_GAP = 6, FILTER_LANE_PITCH = FILTER_LANE_WIDTH + FILTER_LANE_GAP;
         let filterLaneTabOpen = false;
-        let filterLanePan = null;
+        let filterLanePan = null, filterSelection=null;
+        function filterSelectionPoint(e){
+            const tab=document.getElementById('filter-lane-canvas'),r=tab.getBoundingClientRect();
+            return {x:(e.clientX-r.left)*tab.width/r.width,y:(e.clientY-r.top)*tab.height/r.height};
+        }
         let BEAT_HEIGHT = 200; 
 
         // 音響関連
@@ -1280,7 +1284,22 @@
             else event.val=remaining;
         }
 
-        let detailLane=null, positionTabType=null;
+        let detailLane=null, positionTabType=null, positionSelection=null;
+        const positionSelect=document.getElementById('position-select');
+        positionSelect.onclick=()=>positionSelect.setAttribute('aria-pressed',positionSelect.getAttribute('aria-pressed')==='false');
+        function selectPositionEvents(area,height) {
+            const y=b=>beatToY(b)+height-canvas.height;
+            const left=Math.min(area.x,area.endX),right=Math.max(area.x,area.endX);
+            const top=Math.max(32,Math.min(y(area.beat),area.endY)),bottom=Math.max(y(area.beat),area.endY);
+            selectedEffectEvents=changeEvents.filter(event=>{
+                if(event.type!==positionTabType)return false;
+                const end=y(event.beat+Number(String(event.val).split(',')[1])),start=y(event.beat);
+                return end<=bottom&&Math.max(start,end+12)>=top&&laneValuesOf(event).some((value,i)=>value!=='_'&&50+i*68<=right&&108+i*68>=left);
+            });
+            selectedNotes=[];
+            selectedCameraEvent=selectedEffectEvents.length===1?selectedEffectEvents[0]:null;
+            updateSelection();
+        }
         function openPositionTab(type){
             if(currentLayer!==1){alert('レイヤー1で設定してください');return}
             positionTabType=type;
@@ -1288,7 +1307,7 @@
             document.getElementById('position-tab').hidden=false;
             drawPositionTab();
         }
-        function closePositionTab(){positionTabType=null;document.getElementById('position-tab').hidden=true}
+        function closePositionTab(){positionTabType=null;positionSelection=null;positionSelect.setAttribute('aria-pressed','false');document.getElementById('position-tab').hidden=true}
         function drawPositionTab(){
             if(!positionTabType)return;
             const surface=document.getElementById('position-canvas'),parent=surface.parentElement;
@@ -1305,7 +1324,12 @@
             for(const e of changeEvents.filter(e=>e.type===positionTabType)){
                 const end=y(e.beat+Number(String(e.val).split(',')[1])),start=y(e.beat);
                 if(end>h||start<32)continue;
-                laneValuesOf(e).forEach((v,i)=>{if(v==='_')return;const x=48+i*68;g.fillStyle='#5ca7d5';g.fillRect(x+2,end,58,Math.max(12,start-end));g.fillStyle='#101421';g.fillText(v,x+6,end+10)});
+                laneValuesOf(e).forEach((v,i)=>{if(v==='_')return;const x=48+i*68;g.fillStyle='#5ca7d5';g.fillRect(x+2,end,58,Math.max(12,start-end));if(selectedEffectEvents.includes(e)){g.strokeStyle='#fff';g.strokeRect(x+2,end,58,Math.max(12,start-end))}g.fillStyle='#101421';g.fillText(v,x+6,end+10)});
+            }
+            if(positionSelection){
+                const a=positionSelection,originY=y(a.beat),top=Math.max(32,Math.min(originY,a.endY));
+                g.fillStyle='rgba(103,194,245,.22)';
+                g.fillRect(Math.min(a.x,a.endX),top,Math.abs(a.endX-a.x),Math.max(0,Math.max(originY,a.endY)-top));
             }
             g.fillStyle='#101b2c';g.fillRect(0,0,w,32);g.fillStyle='#8bd8fc';for(let i=0;i<TOTAL_LANES;i++)g.fillText('レーン '+(i+1),52+i*68,20);
         }
@@ -1321,12 +1345,17 @@
         }
         {
             const surface=document.getElementById('position-canvas');let drag=null;
+            const point=e=>{const bounds=surface.getBoundingClientRect();return {x:(e.clientX-bounds.left)*surface.width/bounds.width,y:(e.clientY-bounds.top)*surface.height/bounds.height}};
             surface.addEventListener('wheel',e=>{e.preventDefault();viewBeat=Math.max(0,viewBeat-e.deltaY/BEAT_HEIGHT);drawPositionTab()},{passive:false});
             surface.oncontextmenu=e=>e.preventDefault();
-            surface.onpointerdown=e=>{if(e.button!==0&&e.button!==2)return;surface.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientY,left:surface.parentElement.scrollLeft,moved:e.button===2}};
-            surface.onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved){viewBeat=Math.max(0,viewBeat+(e.clientY-drag.last)/BEAT_HEIGHT);surface.parentElement.scrollLeft=drag.left+drag.x-e.clientX;drag.last=e.clientY;drawPositionTab()}};
-            surface.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const tap=!drag.moved;drag=null;if(tap){const r=surface.getBoundingClientRect();positionTabClick((e.clientX-r.left)*surface.width/r.width,(e.clientY-r.top)*surface.height/r.height)}};
-            surface.onpointercancel=()=>{drag=null};
+            surface.onpointerdown=e=>{if(e.button!==0&&e.button!==2)return;surface.setPointerCapture(e.pointerId);
+                if(e.button===0&&(e.shiftKey||positionSelect.getAttribute('aria-pressed')==='true')){
+                    const p=point(e);positionSelection={id:e.pointerId,x:p.x,beat:yToBeat(p.y+canvas.height-surface.height),endX:p.x,endY:p.y};return;
+                }
+                drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientY,left:surface.parentElement.scrollLeft,moved:e.button===2}};
+            surface.onpointermove=e=>{if(positionSelection?.id===e.pointerId){const p=point(e);positionSelection.endX=p.x;positionSelection.endY=p.y;drawPositionTab();return}if(!drag||e.pointerId!==drag.id)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved){viewBeat=Math.max(0,viewBeat+(e.clientY-drag.last)/BEAT_HEIGHT);surface.parentElement.scrollLeft=drag.left+drag.x-e.clientX;drag.last=e.clientY;drawPositionTab()}};
+            surface.onpointerup=e=>{if(positionSelection?.id===e.pointerId){const p=point(e);positionSelection.endX=p.x;positionSelection.endY=p.y;selectPositionEvents(positionSelection,surface.height);positionSelection=null;drawPositionTab();return}if(drag?.id!==e.pointerId)return;const tap=!drag.moved;drag=null;if(tap){const r=surface.getBoundingClientRect();positionTabClick((e.clientX-r.left)*surface.width/r.width,(e.clientY-r.top)*surface.height/r.height)}};
+            surface.onpointercancel=()=>{drag=null;positionSelection=null};
         }
         function openLanePositionDialog(beat,event=null){
             if(currentLayer!==1){alert('レーン座標はレイヤー1で設定してください。');return}
@@ -1422,7 +1451,7 @@
         function filterEventKind(event){return event.type==='GLITCH'?'GLITCH':String(event.val).split(',')[0].trim().toUpperCase()}
         function filterEventTarget(event){return event.type==='FILTER'&&String(event.val).split(',')[4]==='BACKGROUND'?'BACKGROUND':'ALL'}
         function openFilterLaneTab(){filterLaneTabOpen=true;document.getElementById('filter-lane-tab').classList.add('active');resizeFilterLaneTab()}
-        function closeFilterLaneTab(){filterLaneTabOpen=false;filterLanePan=null;document.getElementById('filter-lane-tab').classList.remove('active')}
+        function closeFilterLaneTab(){filterLaneTabOpen=false;filterLanePan=null;filterSelection=null;document.getElementById('filter-lane-tab').classList.remove('active')}
         function resizeFilterLaneTab(){const tab=document.getElementById('filter-lane-canvas');tab.width=FILTER_LANE_START+FILTER_LANE_KINDS.length*FILTER_LANE_PITCH-FILTER_LANE_GAP;tab.height=Math.max(1,container.clientHeight-42)}
         function filterBeatToY(beat){const tab=document.getElementById('filter-lane-canvas');return tab.height-60-(getEditorScrollPos(beat)-getEditorScrollPos(viewBeat))*BEAT_HEIGHT}
         function filterYToBeat(y){const tab=document.getElementById('filter-lane-canvas');return yToBeat(y+canvas.height-tab.height)}
@@ -1453,6 +1482,11 @@
                 c.fillStyle='#101421';c.font='bold 10px Arial';c.textAlign='center';
                 const strength=String(event.val).split(',')[event.type==='GLITCH'?0:1];c.fillText(background?`${strength} B`:strength,x+3+width/2,top+11);
             }
+            if(filterSelection){
+                const {x,beat,end}=filterSelection,y=filterBeatToY(beat);
+                c.fillStyle='rgba(103,194,245,.22)';
+                c.fillRect(Math.min(x,end.x),Math.min(y,end.y),Math.abs(x-end.x),Math.abs(y-end.y));
+            }
             c.fillStyle='#101b2c';c.fillRect(0,0,tab.width,43);c.strokeStyle='#3f7da5';c.beginPath();c.moveTo(0,42.5);c.lineTo(tab.width,42.5);c.stroke();
             for(let i=0;i<FILTER_LANE_KINDS.length;i++){
                 const x=FILTER_LANE_START+i*FILTER_LANE_PITCH;c.fillStyle='#8bd8fc';c.textAlign='center';c.font=FILTER_LANE_LABELS[i].length>5?'bold 8px Arial':'bold 9px Arial';c.fillText(FILTER_LANE_LABELS[i],x+FILTER_LANE_WIDTH/2,25);
@@ -1477,6 +1511,7 @@
             const tab=document.getElementById('filter-lane-canvas'),rect=tab.getBoundingClientRect(),x=(e.clientX-rect.left)*tab.width/rect.width,y=(e.clientY-rect.top)*tab.height/rect.height;
             if(x<FILTER_LANE_START||y<43)return;
             const index=Math.floor((x-FILTER_LANE_START)/FILTER_LANE_PITCH);if(index<0||index>=FILTER_LANE_KINDS.length||(x-FILTER_LANE_START)%FILTER_LANE_PITCH>=FILTER_LANE_WIDTH)return;
+            if(e.button===0&&e.shiftKey){filterSelection={x,y,beat:filterYToBeat(y),end:{x,y}};return}
             const kind=FILTER_LANE_KINDS[index];
             const matches=filterLaneEvents().slice().reverse().filter(event=>filterEventKind(event)===kind&&y>=Math.min(filterBeatToY(event.beat),filterBeatToY(filterVisualEndBeat(event)))-2&&y<=Math.max(filterBeatToY(event.beat),filterBeatToY(filterVisualEndBeat(event)))+12);
             const hit=e.shiftKey?null:matches[e.button===2&&matches.includes(selectedCameraEvent)?(matches.indexOf(selectedCameraEvent)+1)%matches.length:matches.indexOf(selectedCameraEvent)>=0?matches.indexOf(selectedCameraEvent):0];
@@ -1903,13 +1938,25 @@
             filterCanvas.addEventListener('mousedown',handleFilterLaneClick);
             filterCanvas.addEventListener('contextmenu',e=>e.preventDefault());
             window.addEventListener('mousemove',e=>{
+                if(filterSelection)filterSelection.end=filterSelectionPoint(e);
                 if(!filterLanePan||!filterLaneTabOpen)return;
                 const deltaY=e.clientY-filterLanePan.lastY;filterLanePan.lastY=e.clientY;
                 if(isPlaying)return;
                 viewBeat=Math.max(0,viewBeat+deltaY/BEAT_HEIGHT);
                 document.getElementById('current-beat-disp').textContent=viewBeat.toFixed(2);
             });
-            window.addEventListener('mouseup',e=>{if(e.button===2)filterLanePan=null});
+            window.addEventListener('mouseup',e=>{
+                if(e.button===2)filterLanePan=null;
+                if(e.button!==0||!filterSelection)return;
+                const {x,beat}=filterSelection,end=filterSelectionPoint(e),y=filterBeatToY(beat);
+                selectedEffectEvents=filterLaneEvents().filter(event=>{
+                    const i=FILTER_LANE_KINDS.indexOf(filterEventKind(event)),left=FILTER_LANE_START+i*FILTER_LANE_PITCH;
+                    const start=filterBeatToY(event.beat),stop=filterBeatToY(filterVisualEndBeat(event)),top=Math.min(start,stop);
+                    return i>=0&&left<=Math.max(x,end.x)&&left+FILTER_LANE_WIDTH>=Math.min(x,end.x)&&top<=Math.max(y,end.y)&&Math.max(top+12,start,stop)>=Math.min(y,end.y);
+                });
+                selectedNotes=[];selectedCameraEvent=selectedEffectEvents.length===1?selectedEffectEvents[0]:null;
+                filterSelection=null;updateSelection();
+            });
             window.addEventListener('blur',()=>{filterLanePan=null});
             document.getElementById('filter-lane-tab-body').addEventListener('wheel',e=>{
                 if(!filterLaneTabOpen)return;
