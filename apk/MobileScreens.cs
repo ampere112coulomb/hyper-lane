@@ -44,9 +44,9 @@ internal sealed partial class GameSurface
         if (settingsTab < 2)
         {
             string[] labels = settingsTab == 0 ? ["ノーツスピード", "ゲーム時の楽曲音量", "曲選択プレビュー音量", "ノーツ効果音の音量", "譜面補正（+でノーツを遅く）", "オートプレイ", "自動SE", "タッチ判定の高さ","音声バッファ（frames）", "タッチ方式"]
-                : ["レーンの透明度", "ゲーム背景の明るさ", "プレビュー背景の明るさ", "開始前の余白", "フィーバーエフェクトの明るさ", "MVを優先", "キービームの透明度", "キービームの長さ", "レーンカバー"];
+                : ["レーンの透明度", "ゲーム背景の明るさ", "プレビュー背景の明るさ", "開始前の余白", "フィーバーエフェクトの明るさ", "MVを優先", "キービームの透明度", "キービームの長さ", "レーンカバー", "FPS上限"];
             string[] values = settingsTab == 0 ? [$"{settings.NoteSpeed:0.00} ×", $"{settings.BgmVolume}%", $"{settings.PreviewVolume}%", $"{settings.SeVolume}%", $"{settings.AudioOffsetMs} ms", settings.AutoPlay ? "ON" : "OFF", settings.AutoNoteSound ? "ON" : "OFF", $"{settings.TouchHeight}", $"{settings.AudioBufferFrames}", settings.LaneTouch ? "レーンタッチ" : "パネルタッチ"]
-                : [$"{settings.LaneTransparency}%", $"{settings.BackgroundBrightness}%", $"{settings.PreviewBackgroundBrightness}%", $"{settings.StartMarginMs} ms", $"{settings.FeverAuraBrightness}%", settings.PreferMusicVideo ? "ON" : "OFF", $"{settings.KeyBeamOpacity}%", $"{settings.KeyBeamLength}", $"{settings.LaneCover}%"];
+                : [$"{settings.LaneTransparency}%", $"{settings.BackgroundBrightness}%", $"{settings.PreviewBackgroundBrightness}%", $"{settings.StartMarginMs} ms", $"{settings.FeverAuraBrightness}%", settings.PreferMusicVideo ? "ON" : "OFF", $"{settings.KeyBeamOpacity}%", $"{settings.KeyBeamLength}", $"{settings.LaneCover}%", settings.FpsLimit == 0 ? "無制限" : settings.FpsLimit.ToString()];
             for (int i = 0; i < labels.Length; i++)
             {
                 float y = 300 + i * 48;
@@ -147,6 +147,10 @@ internal sealed partial class GameSurface
                     case 6: settings.KeyBeamOpacity = Percent(settings.KeyBeamOpacity, direction); break;
                     case 7: settings.KeyBeamLength = Percent(settings.KeyBeamLength, direction); break;
                     case 8: settings.LaneCover = Percent(settings.LaneCover, direction); break;
+                    case 9:
+                        int[] limits = [0, 60, 90, 120];
+                        settings.FpsLimit = limits[(Array.IndexOf(limits, settings.FpsLimit) + direction + limits.Length) % limits.Length];
+                        break;
                 }
                 settings.Save(Context!);
                 player?.SetVolume(settings.BgmVolume / 100f, settings.BgmVolume / 100f);

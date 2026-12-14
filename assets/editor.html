@@ -576,7 +576,7 @@
         </div>
 
         <div id="editor-container">
-            <section id="position-tab" hidden style="position:absolute;inset:0;z-index:12;background:#090f1d;color:#d8efff"><div style="height:40px;display:flex;align-items:center;gap:12px"><button type="button" onclick="closePositionTab()">← 譜面へ戻る</button><strong id="position-title"></strong></div><div style="height:calc(100% - 40px);overflow:auto"><canvas id="position-canvas" style="touch-action:none;display:block;max-width:none"></canvas></div></section>
+            <section id="position-tab" hidden style="position:absolute;inset:0;z-index:12;background:#090f1d;color:#d8efff"><div style="height:40px;display:flex;align-items:center;gap:12px"><button type="button" onclick="closePositionTab()">← 譜面へ戻る</button><strong id="position-title"></strong><button type="button" id="position-select" aria-pressed="false">範囲選択</button></div><div style="height:calc(100% - 40px);overflow:auto"><canvas id="position-canvas" style="touch-action:none;display:block;max-width:none"></canvas></div></section>
             <div id="canvas-wrapper">
                 <canvas id="editor-canvas"></canvas>
                 <canvas id="minimap-canvas" width="40"></canvas>
@@ -1254,40 +1254,77 @@
             else event.val=remaining;
         }
 
-        let detailLane=null, positionTabType=null;
+        let detailLane=null, positionTabType=null, positionSelection=null;
+        const positionFilterKinds=[...document.querySelectorAll("#filter-kind option")].map(option=>option.value);
+        const detailCount=()=>positionTabType==="FILTER"?positionFilterKinds.length:TOTAL_LANES;
+        const detailEvents=()=>changeEvents.filter(e=>positionTabType==="FILTER"?e.type==="FILTER"||e.type==="GLITCH":e.type===positionTabType);
+        const detailDuration=e=>positionTabType==="FILTER"?filterVisualEndBeat(e)-e.beat:Number(String(e.val).split(",")[1]);
+        const detailValues=e=>positionTabType==="FILTER"?positionFilterKinds.map(kind=>kind===(e.type==="GLITCH"?"GLITCH":String(e.val).split(",")[0])?String(e.val).split(",")[e.type==="GLITCH"?0:1]:"_"):laneValuesOf(e);
+        const positionSelect=document.getElementById('position-select');
+        positionSelect.onclick=()=>positionSelect.setAttribute('aria-pressed',positionSelect.getAttribute('aria-pressed')==='false');
+        function selectPositionEvents(area,height) {
+            const y=b=>beatToY(b)+height-canvas.height;
+            const left=Math.min(area.x,area.endX),right=Math.max(area.x,area.endX);
+            const top=Math.max(32,Math.min(y(area.beat),area.endY)),bottom=Math.max(y(area.beat),area.endY);
+            selectedEffectEvents=changeEvents.filter(event=>{
+                if(!detailEvents().includes(event))return false;
+                const end=y(event.beat+detailDuration(event)),start=y(event.beat);
+                return end<=bottom&&Math.max(start,end+12)>=top&&detailValues(event).some((value,i)=>value!=='_'&&50+i*68<=right&&108+i*68>=left);
+            });
+            selectedNotes=[];
+            selectedCameraEvent=selectedEffectEvents.length===1?selectedEffectEvents[0]:null;
+            updateSelection();
+        }
         function openPositionTab(type){
             if(currentLayer!==1){alert('レイヤー1で設定してください');return}
             positionTabType=type;
-            document.getElementById('position-title').textContent=type==='LANE_POS'?'レーン座標':'判定線の位置';
+            document.getElementById('position-title').textContent=type==='FILTER'?'画面フィルター':type==='LANE_POS'?'レーン座標':'判定線の位置';
             document.getElementById('position-tab').hidden=false;
             drawPositionTab();
         }
-        function closePositionTab(){positionTabType=null;document.getElementById('position-tab').hidden=true}
+        function closePositionTab(){positionTabType=null;positionSelection=null;positionSelect.setAttribute('aria-pressed','false');document.getElementById('position-tab').hidden=true}
         function drawPositionTab(){
             if(!positionTabType)return;
             const surface=document.getElementById('position-canvas'),parent=surface.parentElement;
-            const w=48+TOTAL_LANES*68,h=Math.max(100,parent.clientHeight);
+            const w=48+detailCount()*68,h=Math.max(100,parent.clientHeight);
             if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
             const g=surface.getContext('2d');g.fillStyle='#090f1d';g.fillRect(0,0,w,h);
             const y=b=>beatToY(b)+h-canvas.height;
             const upper=Math.ceil(yToBeat(canvas.height-h+32));
             const lower=Math.max(0,Math.floor(yToBeat(canvas.height)));
-            for(let i=0;i<TOTAL_LANES;i++){
+            for(let i=0;i<detailCount();i++){
                 const x=48+i*68;g.fillStyle='#0c1b2e';g.fillRect(x,0,62,h);g.strokeStyle='#287aaa';g.strokeRect(x+.5,.5,61,h);
                 for(let n=lower*4;n<=upper*4;n++){const py=y(n/4);g.fillStyle=n%4?'#203951':'#42627c';g.fillRect(x,py,62,1);if(!i && n%4===0){g.fillStyle='#aad2e5';g.fillText(n/4,3,py-2)}}
             }
-            for(const e of changeEvents.filter(e=>e.type===positionTabType)){
-                const end=y(e.beat+Number(String(e.val).split(',')[1])),start=y(e.beat);
+            for(const e of detailEvents()){
+                const end=y(e.beat+detailDuration(e)),start=y(e.beat);
                 if(end>h||start<32)continue;
-                laneValuesOf(e).forEach((v,i)=>{if(v==='_')return;const x=48+i*68;g.fillStyle='#5ca7d5';g.fillRect(x+2,end,58,Math.max(12,start-end));g.fillStyle='#101421';g.fillText(v,x+6,end+10)});
+                detailValues(e).forEach((v,i)=>{if(v==='_')return;const x=48+i*68;g.fillStyle='#5ca7d5';g.fillRect(x+2,end,58,Math.max(12,start-end));if(selectedEffectEvents.includes(e)){g.strokeStyle='#fff';g.strokeRect(x+2,end,58,Math.max(12,start-end))}g.fillStyle='#101421';g.fillText(v,x+6,end+10)});
             }
-            g.fillStyle='#101b2c';g.fillRect(0,0,w,32);g.fillStyle='#8bd8fc';for(let i=0;i<TOTAL_LANES;i++)g.fillText('レーン '+(i+1),52+i*68,20);
+            if(positionSelection){
+                const a=positionSelection,originY=y(a.beat),top=Math.max(32,Math.min(originY,a.endY));
+                g.fillStyle='rgba(103,194,245,.22)';
+                g.fillRect(Math.min(a.x,a.endX),top,Math.abs(a.endX-a.x),Math.max(0,Math.max(originY,a.endY)-top));
+            }
+            g.fillStyle='#101b2c';g.fillRect(0,0,w,32);g.fillStyle='#8bd8fc';for(let i=0;i<detailCount();i++)g.fillText(positionTabType==='FILTER'?positionFilterKinds[i]:'レーン '+(i+1),52+i*68,20);
         }
         function positionTabClick(x,y){
-            const i=Math.floor((x-48)/68);if(i<0||i>=TOTAL_LANES||(x-48)%68>=62||y<32)return;
+            const i=Math.floor((x-48)/68);if(i<0||i>=detailCount()||(x-48)%68>=62||y<32)return;
             const h=document.getElementById('position-canvas').height;
             const beat=Math.max(0,getSnappedBeat(yToBeat(y+canvas.height-h)));
-            const event=changeEvents.slice().reverse().find(e=>e.type===positionTabType && laneValuesOf(e)[i]!==undefined && laneValuesOf(e)[i]!=='_' && (Math.abs(e.beat-beat)<.000001|| (y>=beatToY(e.beat+Number(String(e.val).split(',')[1]))+h-canvas.height && y<=beatToY(e.beat)+h-canvas.height+8)));
+            const event=detailEvents().slice().reverse().find(e=>detailValues(e)[i]!==undefined && detailValues(e)[i]!=='_' && (Math.abs(e.beat-beat)<.000001|| (y>=beatToY(e.beat+Number(String(e.val).split(',')[1]))+h-canvas.height && y<=beatToY(e.beat)+h-canvas.height+8)));
+            if(positionTabType==='FILTER'){
+                if(event){selectedCameraEvent=event;openSelectedEffectEditor();return}
+                activeDialogBeat=beat;editingCameraEvent=null;
+                document.getElementById('dialog-beat-disp').textContent=beat.toFixed(2);
+                document.getElementById('gimmick-dialog-title').textContent='画面フィルターの追加';
+                document.getElementById('dialog-type').value='FILTER';
+                document.getElementById('filter-kind').value=positionFilterKinds[i];
+                updateGimmickDialogFields();setDialogEasing(null);
+                document.getElementById('dialog-overlay').style.display='block';
+                document.getElementById('gimmick-dialog').style.display='flex';
+                return;
+            }
             const judge=positionTabType==='JUDGE_LINE';
             (judge?openJudgementLineDialog:openLanePositionDialog)(beat,event);
             detailLane=i;
@@ -1295,12 +1332,17 @@
         }
         {
             const surface=document.getElementById('position-canvas');let drag=null;
+            const point=e=>{const bounds=surface.getBoundingClientRect();return {x:(e.clientX-bounds.left)*surface.width/bounds.width,y:(e.clientY-bounds.top)*surface.height/bounds.height}};
             surface.addEventListener('wheel',e=>{e.preventDefault();viewBeat=Math.max(0,viewBeat-e.deltaY/BEAT_HEIGHT);drawPositionTab()},{passive:false});
             surface.oncontextmenu=e=>e.preventDefault();
-            surface.onpointerdown=e=>{if(e.button!==0&&e.button!==2)return;surface.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientY,left:surface.parentElement.scrollLeft,moved:e.button===2}};
-            surface.onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved){viewBeat=Math.max(0,viewBeat+(e.clientY-drag.last)/BEAT_HEIGHT);surface.parentElement.scrollLeft=drag.left+drag.x-e.clientX;drag.last=e.clientY;drawPositionTab()}};
-            surface.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const tap=!drag.moved;drag=null;if(tap){const r=surface.getBoundingClientRect();positionTabClick((e.clientX-r.left)*surface.width/r.width,(e.clientY-r.top)*surface.height/r.height)}};
-            surface.onpointercancel=()=>{drag=null};
+            surface.onpointerdown=e=>{if(e.button!==0&&e.button!==2)return;surface.setPointerCapture(e.pointerId);
+                if(e.button===0&&(e.shiftKey||positionSelect.getAttribute('aria-pressed')==='true')){
+                    const p=point(e);positionSelection={id:e.pointerId,x:p.x,beat:yToBeat(p.y+canvas.height-surface.height),endX:p.x,endY:p.y};return;
+                }
+                drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientY,left:surface.parentElement.scrollLeft,moved:e.button===2}};
+            surface.onpointermove=e=>{if(positionSelection?.id===e.pointerId){const p=point(e);positionSelection.endX=p.x;positionSelection.endY=p.y;drawPositionTab();return}if(!drag||e.pointerId!==drag.id)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved){viewBeat=Math.max(0,viewBeat+(e.clientY-drag.last)/BEAT_HEIGHT);surface.parentElement.scrollLeft=drag.left+drag.x-e.clientX;drag.last=e.clientY;drawPositionTab()}};
+            surface.onpointerup=e=>{if(positionSelection?.id===e.pointerId){const p=point(e);positionSelection.endX=p.x;positionSelection.endY=p.y;selectPositionEvents(positionSelection,surface.height);positionSelection=null;drawPositionTab();return}if(drag?.id!==e.pointerId)return;const tap=!drag.moved;drag=null;if(tap){const r=surface.getBoundingClientRect();positionTabClick((e.clientX-r.left)*surface.width/r.width,(e.clientY-r.top)*surface.height/r.height)}};
+            surface.onpointercancel=()=>{drag=null;positionSelection=null};
         }
         function openLanePositionDialog(beat,event=null){
             if(currentLayer!==1){alert('レーン座標はレイヤー1で設定してください。');return}
@@ -3085,6 +3127,7 @@
                 return;
             }
             if (effectLanePage === 1 && mouseX >= sigLaneX && mouseX <= sigLaneX + SIG_LANE_WIDTH) {
+                if(mouseX>=sigLaneX){openPositionTab("FILTER");return;}
                 if(currentLayer!==1) { alert('FILTERはレイヤー1でのみ設定できます。'); return; }
                 const hit = findEffectEventAt(mouseX, mouseY);
                 if (hit) { selectedCameraEvent=hit; selectedEffectEvents=[hit]; updateSelection(); openSelectedEffectEditor(); return; }

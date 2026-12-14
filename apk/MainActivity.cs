@@ -339,16 +339,25 @@ internal sealed partial class GameSurface : View
             (int)Math.Round(1920 * stageScale), (int)Math.Round(1080 * stageScale), GravityFlags.Center);
     }
 
+    private long nextGameplayFrame;
+
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
         if (page == Page.Playing)
         {
-            gpu.Submit((frame, hud) =>
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long interval = settings.FpsLimit > 0 ? System.Diagnostics.Stopwatch.Frequency / settings.FpsLimit : 0;
+            if (interval == 0 || now >= nextGameplayFrame)
+            {
+                nextGameplayFrame = now + interval;
+                gpu.Submit((frame, hud) =>
             {
                 gpuFrame = frame;
                 try { DrawPlaying(hud); } finally { gpuFrame = null; }
-            });
+                });
+            }
+            else PostInvalidateOnAnimation();
             int overlayState=canvas.Save();canvas.Translate(stageLeft,stageTop);canvas.Scale(stageScale,stageScale);DrawDanFailureOverlay(canvas);canvas.RestoreToCount(overlayState);
             return;
         }

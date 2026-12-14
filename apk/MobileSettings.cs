@@ -15,6 +15,7 @@ internal sealed class MobileSettings
     public bool ChordLinks { get; set; } = true;
     public bool AutoPlay { get; set; }
     public bool AutoNoteSound { get; set; } = true;
+    public int FpsLimit { get; set; }
     public int SeVolume { get; set; } = 80;
     public int PreviewVolume { get; set; } = 40;
     public int LaneTransparency { get; set; }
@@ -43,6 +44,7 @@ internal sealed class MobileSettings
             ChordLinks = preferences.GetBoolean("chord_links", true),
             AutoPlay = preferences.GetBoolean("auto_play", false),
             AutoNoteSound = preferences.GetBoolean("auto_sound", true),
+            FpsLimit = preferences.GetInt("fps_limit", 0) is 60 or 90 or 120 ? preferences.GetInt("fps_limit", 0) : 0,
             SeVolume = Math.Clamp(preferences.GetInt("se_volume", 80), 0, 100),
             PreviewVolume = Math.Clamp(preferences.GetInt("preview_volume", 40), 0, 100),
             LaneTransparency = Math.Clamp(preferences.GetInt("lane_transparency", 0), 0, 100),
@@ -71,6 +73,7 @@ internal sealed class MobileSettings
             .PutBoolean("chord_links", ChordLinks)!
             .PutBoolean("auto_play", AutoPlay)!
             .PutBoolean("auto_sound", AutoNoteSound)!
+            .PutInt("fps_limit", FpsLimit)!
             .PutInt("se_volume", SeVolume)!
             .PutInt("preview_volume", PreviewVolume)!
             .PutInt("lane_transparency", LaneTransparency)!
