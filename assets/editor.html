@@ -635,7 +635,7 @@
                     <div class="control-group" style="background: #21262d; padding: 8px; border-radius: 6px;">
                         <label>ノーツカラーの個別指定</label>
                         <div style="display:flex; gap:5px; margin-top:4px;">
-                            <input type="text" id="note-custom-color" placeholder="#ff0000" style="flex:1; padding:4px; font-size:12px;">
+                            <input type="color" value="#ff0000" aria-label="ノーツ色を選択" oninput="document.getElementById('note-custom-color').value=this.value"><input type="text" autocapitalize="off" spellcheck="false" id="note-custom-color" placeholder="#ff0000" style="flex:1; padding:4px; font-size:12px;">
                             <button onclick="applyCustomColorToSelected()" style="padding:4px 8px; font-size:12px; background:var(--accent-active);">適用</button>
                         </div>
                     </div>
@@ -3507,8 +3507,17 @@
 
         function applyCustomColorToSelected() {
             if (selectedNotes.length === 0) return;
+            const field = document.getElementById('note-custom-color');
+            const raw = field.value.trim().normalize('NFKC');
+            const color = parseGuideColorCode(raw);
+            if (raw && !color) {
+                field.setCustomValidity('色を #RRGGBB または #RGB で入力してください');
+                field.reportValidity();
+                return;
+            }
+            field.setCustomValidity('');
+            field.value = color || '';
             recordUndo();
-            const color = document.getElementById('note-custom-color').value.trim();
             selectedNotes.forEach(n => { if(color) n.color = color; else delete n.color; });
         }
 
@@ -4528,7 +4537,7 @@
                     } else {
                         const parts = line.split(','); if (parts.length < 2) return;
                         const beatStr = parts[0].trim(); const lane = parseInt(parts[1].trim(), 10);
-                        const color = parts[2]?.trim().startsWith('#') ? parts[2].trim() : undefined;
+                        const color = parseGuideColorCode(parts[2] ?? '') || undefined;
                         const ssPart = parts.slice(2).map(p => p.trim()).find(p => /^SS=/i.test(p));
                         const ssValue = ssPart ? Number(ssPart.slice(3)) : NaN;
                         const ss = Number.isFinite(ssValue) && Math.abs(ssValue) >= 0.01 && Math.abs(ssValue) <= 1000 ? ssValue : undefined;
