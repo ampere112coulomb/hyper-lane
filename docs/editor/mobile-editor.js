@@ -260,7 +260,7 @@ function mobileCreateFilterGpu(){
         c=mix(c,vec3(.2,.85,1.),line*amount*.12);
       }
       else if(mode==9)c=mix(c,amount>=0.?vec3(1.):vec3(0.),abs(amount));
-      else if(mode==11){vec2 d=(p-vec2(.5))*dot(p-vec2(.5),p-vec2(.5))*4.*amount*.008;c=vec3(at(p+d).r,c.g,at(p-d).b);}
+      else if(mode==11){vec2 q=p-vec2(.5);vec2 d=q*(.35+dot(q,q)*4.)*amount*.09;c=vec3(at(p+d).r,c.g,at(p-d).b);}
       else if(mode==12){float aspect=texel.y/texel.x;vec2 q=(p-vec2(.5))*2.;q.x*=aspect;float k=amount>=0.?amount*.12:amount*.08;vec2 src=q/max(.2,1.+k*dot(q,q));src.x/=aspect;c=at(src*.5+.5);}
       else if(mode==13){vec2 ray=p-vec2(.5);vec3 sum=vec3(0.);for(int i=0;i<6;i++){float t=float(i)/5.;sum+=at(vec2(.5)+ray*(1.-t*amount*.04));}c=sum/6.;}
       gl_FragColor=vec4(c,opacity);
@@ -452,7 +452,7 @@ function mobileApplyTestFilter(canvas,beat,background){
       mobileFilterGpu??=mobileCreateFilterGpu();
       const gpu=mobileFilterGpu,{surface,gl,program,texture,buffers,uniforms,inputCanvas}=gpu;
       const costly=effects.some(filter=>filter.kind==='RADIAL_BLUR'||filter.kind==='BLOOM');
-      const scale=background?.35:effects.length>=3?.35:effects.length>=2?.45:costly?.45:effects[0]?.kind==='GLITCH'?.6:Math.min(1,960/w,720/h),tw=Math.max(2,Math.round(w*scale)),th=Math.max(2,Math.round(h*scale));
+      const scale=effects.some(f=>f.kind==='RADIAL_BLUR'||f.kind==='CHROMATIC')?1:background?.35:effects.length>=3?.35:effects.length>=2?.45:costly?.45:effects[0]?.kind==='GLITCH'?.6:Math.min(1,960/w,720/h),tw=Math.max(2,Math.round(w*scale)),th=Math.max(2,Math.round(h*scale));
       if(gpu.width!==tw||gpu.height!==th){
         mobileResetGpuTrail();surface.width=tw;surface.height=th;inputCanvas.width=tw;inputCanvas.height=th;gpu.width=tw;gpu.height=th;
         for(const buffer of buffers){
