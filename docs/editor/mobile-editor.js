@@ -637,3 +637,34 @@ window.drawMobileSideLights=function(poly,scroll,speed,ns){
     }
   }
 };
+
+// Use the same range-selection handlers as mouse input on the filter detail canvas.
+const touchFilterCanvas = document.getElementById('filter-lane-canvas');
+if (touchFilterCanvas) {
+  let detailPointer = null;
+  const detailSelect = document.getElementById('filter-touch-select');
+  detailSelect.hidden = false;
+  detailSelect.addEventListener('click',()=>detailSelect.setAttribute('aria-pressed',String(detailSelect.getAttribute('aria-pressed')!=='true')));
+  touchFilterCanvas.style.touchAction = 'none';
+  const sendDetailMouse=(target,type,e,shift)=>target.dispatchEvent(new MouseEvent(type,{
+    bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,button:0,shiftKey:shift
+  }));
+  touchFilterCanvas.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse'||detailPointer)return;
+    e.preventDefault();
+    touchFilterCanvas.setPointerCapture(e.pointerId);
+    detailPointer={id:e.pointerId,select:detailSelect.getAttribute('aria-pressed')==='true'};
+    if(detailPointer.select)sendDetailMouse(touchFilterCanvas,'mousedown',e,true);
+  });
+  touchFilterCanvas.addEventListener('pointermove',e=>{
+    if(detailPointer?.id===e.pointerId&&detailPointer.select)sendDetailMouse(window,'mousemove',e,true);
+  });
+  function finishTouchDetail(e){
+    if(detailPointer?.id!==e.pointerId)return;
+    const {select}=detailPointer;detailPointer=null;
+    if(select)sendDetailMouse(window,'mouseup',e,true);
+    else if(e.type==='pointerup')sendDetailMouse(touchFilterCanvas,'mousedown',e,false);
+  }
+  touchFilterCanvas.addEventListener('pointerup',finishTouchDetail);
+  touchFilterCanvas.addEventListener('pointercancel',finishTouchDetail);
+}

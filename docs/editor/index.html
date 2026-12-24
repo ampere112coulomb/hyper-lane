@@ -583,6 +583,14 @@
                     <option value="fade">Fade to 0% at end</option>
                     <option value="rise">Fade from 0% to value</option>
                 </select>
+                <div class="control-group">
+                    <label for="guide-gradient-axis">ガイドの色グラデーション</label>
+                    <select id="guide-gradient-axis"><option value="">単色</option><option value="y">縦（始点 → 終点）</option><option value="x">横（左 → 右）</option></select>
+                    
+                    <label>終点色（横は右端） <input type="color" id="guide-gradient-end" value="#6366f1"></label>
+                    
+                </div>
+                
             </div>
             </div></div>
         </div>
@@ -594,7 +602,7 @@
                 <canvas id="minimap-canvas" width="40"></canvas>
             </div>
             <div id="filter-lane-tab">
-                <div id="filter-lane-tab-header"><button type="button" onclick="closeFilterLaneTab()">← 譜面へ戻る</button><strong>FILTER</strong><span>右ドラッグ: 上下移動　クリック: 編集　Shift+ドラッグ: 範囲選択</span></div>
+                <div id="filter-lane-tab-header"><button type="button" onclick="closeFilterLaneTab()">← 譜面へ戻る</button><strong>FILTER</strong><button type="button" id="filter-touch-select" aria-pressed="false" hidden>範囲選択</button><span>右ドラッグ: 上下移動　クリック: 編集　Shift+ドラッグ: 範囲選択</span></div>
                 <div id="filter-lane-tab-body"><canvas id="filter-lane-canvas"></canvas></div>
             </div>
         </div>
@@ -668,7 +676,15 @@
                         </div>
                         <button onclick="applyGuideOpacityToSelected()" style="padding:4px 8px; font-size:12px; background:var(--accent-active);">Apply</button>
                     </div>
-                    <label>選択範囲にギミックを一括適用</label>
+                    
+                <div class="control-group">
+                    <label for="selected-guide-gradient-axis">ガイドの色グラデーション</label>
+                    <select id="selected-guide-gradient-axis"><option value="">単色</option><option value="y">縦（始点 → 終点）</option><option value="x">横（左 → 右）</option></select>
+                    <label>始点色 <input type="color" id="selected-guide-gradient-start" value="#10b981"></label>
+                    <label>終点色（横は右端） <input type="color" id="selected-guide-gradient-end" value="#6366f1"></label>
+                    <button onclick="applyGuideGradientToSelected()">グラデーションを適用</button>
+                </div>
+                <label>選択範囲にギミックを一括適用</label>
                     <select id="batch-gimmick-type" onchange="if(this.value==='FILTER')document.getElementById('batch-gimmick-val').value='GLITCH,50,4'">
                         <option value="BPM">BPM変化</option>
                         <option value="BS">BS (レーン速度倍率)</option>
@@ -1173,7 +1189,7 @@
                 let next=Math.min(right,-1.15+seam*step);if(next<=at+.000001)next=right;
                 const t0=(at-left)/(right-left),t1=(next-left)/(right-left);
                 const lane=Math.max(0,Math.min(TOTAL_LANES-1,Math.floor(((at+next)/2+1.15)/step)));
-                paint([lerp(a,b,t0),lerp(a,b,t1),lerp(d,c,t1),lerp(d,c,t0)].map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale,offsets,offsets?lane:null)));
+                paint([lerp(a,b,t0),lerp(a,b,t1),lerp(d,c,t1),lerp(d,c,t0)].map(p=>mapLaneFold(p,amount,TOTAL_LANES,liftScale,offsets,offsets?lane:null)),t0,t1);
                 at=next;
             }
         }
@@ -1836,27 +1852,63 @@
             if (note.guideOpacityMode === 'rise') return 'rise';
             return 'solid';
         }
-        function fillGuideRect(drawCtx, x, yStart, yEnd, width, note) {
-            const color = getGuideColor(note);
-            const top = Math.min(yStart, yEnd);
-            const height = Math.abs(yStart - yEnd);
-            if (height <= 0) return;
-            if (getGuideOpacityMode(note) === 'fade') {
-                const gradient = drawCtx.createLinearGradient(0, yStart, 0, yEnd);
-                const opacity = getGuideOpacityValue(note);
-                gradient.addColorStop(0, colorWithAlpha(color, opacity));
-                gradient.addColorStop(1, colorWithAlpha(color, 0));
-                drawCtx.fillStyle = gradient;
-            } else if (getGuideOpacityMode(note) === 'rise') {
-                const gradient = drawCtx.createLinearGradient(0, yStart, 0, yEnd);
-                const opacity = getGuideOpacityValue(note);
-                gradient.addColorStop(0, colorWithAlpha(color, 0));
-                gradient.addColorStop(1, colorWithAlpha(color, opacity));
-                drawCtx.fillStyle = gradient;
-            } else {
-                drawCtx.fillStyle = colorWithAlpha(color, getGuideOpacityValue(note));
+        function guideGradientSettings(prefix) {
+            const axis = document.getElementById(prefix + '-axis').value;
+            return axis ? { guideEndColor: document.getElementById(prefix + '-end').value, guideGradientAxis: axis } : {};
+        }
+
+        function applyGuideGradientToSelected() {
+            const guides = selectedNotes.filter(note => note.type === 'guide');
+            if (!guides.length) return;
+            recordUndo();
+            const prefix = 'selected-guide-gradient';
+            const gradient = guideGradientSettings(prefix);
+            for (const note of guides) {
+                note.color = document.getElementById(prefix + '-start').value;
+                delete note.guideEndColor;
+                delete note.guideGradientAxis;
+                Object.assign(note, gradient);
             }
-            drawCtx.fillRect(x, top, width, height);
+        }
+
+        function guideColorBetween(note, t) {
+            const start = getGuideColor(note), end = note.guideEndColor;
+            if (!end) return start;
+            const a = parseInt(normalizeHexColor(start).slice(1),16), b = parseInt(end.slice(1),16);
+            const mix = shift => Math.round(((a >> shift) & 255) * (1-t) + ((b >> shift) & 255) * t);
+            return 'rgb(' + [mix(16),mix(8),mix(0)].join(',') + ')';
+        }
+
+        function fillGuideRect(drawCtx, x, yStart, yEnd, width, note) {
+            const top = Math.min(yStart,yEnd), height = Math.abs(yEnd-yStart);
+            if (!(height > 0 && width > 0)) return;
+            const start = getGuideColor(note), end = note.guideEndColor || start;
+            const opacity = getGuideOpacityValue(note), mode = getGuideOpacityMode(note);
+            const alpha = t => opacity * (mode === 'fade' ? 1-t : mode === 'rise' ? t : 1);
+            if (note.guideEndColor && note.guideGradientAxis === 'x') {
+                const gradient = drawCtx.createLinearGradient(x,0,x+width,0);
+                gradient.addColorStop(0,start);
+                gradient.addColorStop(1,end);
+                drawCtx.save();
+                drawCtx.fillStyle = gradient;
+                const originalAlpha = drawCtx.globalAlpha;
+                const bands = mode === 'solid' ? 1 : Math.min(255,Math.ceil(height));
+                for (let i=0; i<bands; i++) {
+                    const y0=Math.round(top+height*i/bands), y1=Math.round(top+height*(i+1)/bands);
+                    drawCtx.globalAlpha = originalAlpha * alpha(yStart < yEnd ? (i+.5)/bands : 1-(i+.5)/bands);
+                    drawCtx.fillRect(x,y0,width,y1-y0);
+                }
+                drawCtx.restore();
+                return;
+            }
+            if (!note.guideEndColor && mode === 'solid') drawCtx.fillStyle = colorWithAlpha(start,opacity);
+            else {
+                const gradient = drawCtx.createLinearGradient(0,yStart,0,yEnd);
+                gradient.addColorStop(0,colorWithAlpha(start,alpha(0)));
+                gradient.addColorStop(1,colorWithAlpha(end,alpha(1)));
+                drawCtx.fillStyle = gradient;
+            }
+            drawCtx.fillRect(x,top,width,height);
         }
 
         function cloneChartState() {
@@ -3419,7 +3471,7 @@
                     let bEnd = Math.max(longStartBeat, snappedBeat);
                     if (bStart === bEnd) bEnd += 0.25; 
                     recordUndo();
-                    notes.push({ beat: bStart, endBeat: bEnd, lane: longStartLane, type: 'guide', size: currentNoteType === 'largeGuide' ? largeNoteSize : 1, color: document.getElementById('guide-color').value, guideOpacityMode: document.getElementById('guide-opacity-mode').value, guideOpacity: getGuideOpacityValue() });
+                    notes.push({ beat: bStart, endBeat: bEnd, lane: longStartLane, type: 'guide', size: currentNoteType === 'largeGuide' ? largeNoteSize : 1, color: document.getElementById('guide-color').value, guideOpacityMode: document.getElementById('guide-opacity-mode').value, guideOpacity: getGuideOpacityValue(), ...guideGradientSettings('guide-gradient') });
                     longStartBeat = null;
                     longStartLane = null;
                 }
@@ -4714,7 +4766,9 @@
                             if (type === 'guide') {
                                 const extras = parts.slice(3).map(p => p.trim()).filter(Boolean);
                                 extras.forEach(extra => {
-                                    if (extra === 'fade' || extra === 'solid' || extra === 'rise') note.guideOpacityMode = extra;
+                                    if (/^GUIDE_END=#[0-9a-f]{6}$/i.test(extra)) note.guideEndColor = extra.slice(10);
+                                    else if (/^GUIDE_AXIS=X$/i.test(extra)) note.guideGradientAxis = 'x';
+                                    else if (extra === 'fade' || extra === 'solid' || extra === 'rise') note.guideOpacityMode = extra;
                                     else if (!Number.isNaN(parseFloat(extra))) note.guideOpacity = clampOpacity(extra);
                                 });
                             }
@@ -4880,6 +4934,11 @@
                     if(n.color) { lineStr += `,${n.color}`; }
                     if(largeNoteSpan(n)>1) lineStr += `,SIZE=${largeNoteSpan(n)}`;
                     if(n.type === 'guide') {
+                        if (/^#[0-9a-f]{6}$/i.test(n.guideEndColor || '')) {
+                            if (!n.color && largeNoteSpan(n)<=1) lineStr += ',';
+                            lineStr += ',GUIDE_END=' + n.guideEndColor;
+                            if (n.guideGradientAxis === 'x') lineStr += ',GUIDE_AXIS=X';
+                        }
                         const opacity = getGuideOpacityValue(n);
                         if(n.guideOpacityMode === 'fade' || n.guideOpacityMode === 'rise' || opacity < 0.999) {
                             if(!n.color) lineStr += ',';
@@ -5305,26 +5364,52 @@
                     {x:right,y:.014,z:farZ},{x:left,y:.014,z:farZ}];
                 const color=getGuideColor(note), opacity=getGuideOpacityValue(note);
                 const mode=getGuideOpacityMode(note);
-                if(mode==='solid'){lanePoly(points,colorWithAlpha(color,opacity));return;}
+                if(mode==='solid'&&!note.guideEndColor){lanePoly(points,colorWithAlpha(color,opacity));return;}
                 const alpha=z=>{
                     const t=Math.max(0,Math.min(1,(z-startZ)/(endZ-startZ)));
-                    return opacity*(mode==='fade'?1-t:t);
+                    return opacity*(mode==='fade'?1-t:mode==='rise'?t:1);
                 };
                 const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
-                drawFoldedQuad(points,fold,vertices=>{
-                    let a=mid(vertices[0],vertices[1]),b=mid(vertices[2],vertices[3]);
+                const across=note.guideEndColor&&note.guideGradientAxis==='x';
+                const paintBand=band=>drawFoldedQuad(band,fold,(vertices,t0=0,t1=1)=>{
+                    let a=across?mid(vertices[0],vertices[3]):mid(vertices[0],vertices[1]);
+                    let b=across?mid(vertices[1],vertices[2]):mid(vertices[2],vertices[3]);
+                    const colorAt=(point,t)=>guideColorBetween(note,across?t:Math.max(0,Math.min(1,(point.z-startZ)/(endZ-startZ))));
                     const aBehind=depthOf(a)<=nearDepth,bBehind=depthOf(b)<=nearDepth;
                     if(aBehind&&bBehind)return;
                     if(aBehind)a=intersect(a,b);
                     if(bBehind)b=intersect(b,a);
                     const p=project(a),q=project(b);
                     if(!p||!q)return;
-                    if(Math.hypot(q.x-p.x,q.y-p.y)<.01){poly(vertices,colorWithAlpha(color,alpha((a.z+b.z)/2)));return;}
+                    if (!across) {
+                        // A constant-depth edge must have one color across the whole guide.
+                        const edge = depthOf(mid(vertices[2],vertices[3])) >= depthOf(mid(vertices[0],vertices[1]))
+                            ? [vertices[3],vertices[2]] : [vertices[0],vertices[1]];
+                        const l=project(edge[0]),r=project(edge[1]);
+                        if (l && r) {
+                            const width=Math.hypot(r.x-l.x,r.y-l.y);
+                            if (width>.01) {
+                                const nx=-(r.y-l.y)/width, ny=(r.x-l.x)/width;
+                                const length=(q.x-p.x)*nx+(q.y-p.y)*ny;
+                                q.x=p.x+nx*length;
+                                q.y=p.y+ny*length;
+                            }
+                        }
+                    }
+                    if(Math.hypot(q.x-p.x,q.y-p.y)<.01){poly(vertices,colorWithAlpha(colorAt(a,t0),alpha(a.z)));return;}
                     const fill=g.createLinearGradient(p.x,p.y,q.x,q.y);
-                    fill.addColorStop(0,colorWithAlpha(color,alpha(a.z)));
-                    fill.addColorStop(1,colorWithAlpha(color,alpha(b.z)));
+                    fill.addColorStop(0,colorWithAlpha(colorAt(a,t0),alpha(a.z)));
+                    fill.addColorStop(1,colorWithAlpha(colorAt(b,t1),alpha(b.z)));
                     poly(vertices,fill);
                 },1-.9*Math.abs(fold)/100,laneOffsets);
+                // Evaluate the longitudinal color in world depth before perspective projection.
+                const bands = across ? (mode==='solid'?1:32)
+                    : note.guideEndColor ? Math.max(1,Math.min(48,Math.ceil((farZ-nearZ)/.65))) : 1;
+                if (bands===1) paintBand(points);
+                else for (let i=0;i<bands;i++) {
+                    const z0=nearZ+(farZ-nearZ)*i/bands, z1=nearZ+(farZ-nearZ)*(i+1)/bands;
+                    paintBand(points.map((point,index)=>({...point,z:index<2?z0:z1})));
+                }
             }
             const judgementPositions=judgementLinePositionsAt(beat,testPlay.judgementLineEvents||[]);
             const depthAtFraction=(fraction,lane)=>{
@@ -5591,5 +5676,5 @@
             restoreEditorBackupIfNeeded();
         };
     </script>
-<script src="mobile-editor.js?v=20261210-brightness"></script></body>
+<script src="mobile-editor.js?v=guide-gradient"></script></body>
 </html>
