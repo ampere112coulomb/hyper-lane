@@ -653,17 +653,31 @@ if (touchFilterCanvas) {
     if(e.pointerType==='mouse'||detailPointer)return;
     e.preventDefault();
     touchFilterCanvas.setPointerCapture(e.pointerId);
-    detailPointer={id:e.pointerId,select:detailSelect.getAttribute('aria-pressed')==='true'};
+    detailPointer={id:e.pointerId,select:detailSelect.getAttribute('aria-pressed')==='true',
+      startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};
     if(detailPointer.select)sendDetailMouse(touchFilterCanvas,'mousedown',e,true);
   });
   touchFilterCanvas.addEventListener('pointermove',e=>{
-    if(detailPointer?.id===e.pointerId&&detailPointer.select)sendDetailMouse(window,'mousemove',e,true);
+    const pointer=detailPointer;
+    if(pointer?.id!==e.pointerId)return;
+    if(pointer.select){sendDetailMouse(window,'mousemove',e,true);return;}
+    if(!pointer.dragged&&Math.hypot(e.clientX-pointer.startX,e.clientY-pointer.startY)<6)return;
+    pointer.dragged=true;
+    const dx=e.clientX-pointer.lastX,dy=e.clientY-pointer.lastY;
+    pointer.lastX=e.clientX;pointer.lastY=e.clientY;
+    touchFilterCanvas.parentElement.scrollLeft-=dx;
+    if(!isPlaying){
+      const rect=touchFilterCanvas.getBoundingClientRect();
+      viewBeat=Math.max(0,viewBeat+dy*touchFilterCanvas.height/(rect.height*BEAT_HEIGHT));
+      document.getElementById('current-beat-disp').textContent=viewBeat.toFixed(2);
+    }
   });
   function finishTouchDetail(e){
     if(detailPointer?.id!==e.pointerId)return;
-    const {select}=detailPointer;detailPointer=null;
+    const {select,dragged}=detailPointer;detailPointer=null;
+    if(e.type==='pointercancel'){filterSelection=null;return;}
     if(select)sendDetailMouse(window,'mouseup',e,true);
-    else if(e.type==='pointerup')sendDetailMouse(touchFilterCanvas,'mousedown',e,false);
+    else if(!dragged)sendDetailMouse(touchFilterCanvas,'mousedown',e,false);
   }
   touchFilterCanvas.addEventListener('pointerup',finishTouchDetail);
   touchFilterCanvas.addEventListener('pointercancel',finishTouchDetail);
