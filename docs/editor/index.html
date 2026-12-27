@@ -636,6 +636,13 @@
                 </div>
                 
                 <div id="batch-edit-zone" style="display:none; flex-direction:column; gap:10px; margin-top:10px;">
+                    <div id="batch-dummy-zone" class="control-group" style="padding:8px;">
+                        <label>ダミーノーツ <span id="batch-dummy-count"></span></label>
+                        <div style="display:flex; gap:5px;">
+                            <button id="batch-dummy-enable" onclick="setSelectedDummy(true)">ダミーにする</button>
+                            <button id="batch-dummy-disable" onclick="setSelectedDummy(false)">解除</button>
+                        </div>
+                    </div>
                     <div class="control-group" style="background:#21262d; padding:8px; border-radius:6px;">
                         <label for="batch-note-type">選択ノーツの種類を変更（Normal / Hold / Damageのみ）</label>
                         <div style="display:flex; gap:5px; margin-top:4px;">
@@ -722,7 +729,7 @@
                 <option value="1.25">1.25x</option>
                 <option value="1.5">1.5x</option>
             </select>
-            <span id="note-count-display" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="選択中の難易度の全レイヤーを集計。Longは始点・終点で1つ、Guideとレーン透明度は対象外です。">
+            <span id="note-count-display" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="選択中の難易度の全レイヤーを集計。Longは始点・終点で1つ、Guide、レーン透明度、ダミーノーツは対象外です。">
                 ノーツ数: <strong id="note-count-value" style="color:#fff;">0</strong>
             </span>
             <span id="note-kind-counts" style="font-size:13px; color:var(--text-muted); white-space:nowrap;" title="Longは始点と終点をそれぞれ1ノーツとして数えます。Large NotesはNormal、Large HoldはHoldに合算します。">Normal : 0　Hold : 0　Long : 0　Damage : 0</span>
@@ -1021,7 +1028,7 @@
         function updateNoteCount(force = false) {
             const counts = {normal:0,hold:0,long:0,damage:0};
             for (const number of layerNumbers()) for (const note of layerData(currentDifficulty,number).notes) {
-                if (!note) continue;
+                if (!note || note.dummy) continue;
                 const kind = note.type === 'large' ? 'normal' : note.type === 'largeHold' ? 'hold' : note.type;
                 if (Object.hasOwn(counts,kind)) counts[kind] += kind === 'long' ? 2 : 1;
             }
@@ -3630,6 +3637,12 @@
                 const convertibleCount = selectedNotes.filter(n => ['normal', 'hold', 'damage'].includes(n.type)).length;
                 document.getElementById('batch-note-type-count').textContent = `${convertibleCount}コが変更対象です。その他の種類は変更しません。`;
                 document.getElementById('batch-note-type-apply').disabled = convertibleCount === 0;
+                const dummyTargets = selectedNotes.filter(canBeDummy);
+                const dummyCount = dummyTargets.filter(n => n.dummy).length;
+                document.getElementById('batch-dummy-zone').style.display = dummyTargets.length ? '' : 'none';
+                document.getElementById('batch-dummy-count').textContent = dummyCount + ' / ' + dummyTargets.length;
+                document.getElementById('batch-dummy-enable').disabled = dummyCount === dummyTargets.length;
+                document.getElementById('batch-dummy-disable').disabled = dummyCount === 0;
                 const ssValues = [...new Set(selectedNotes.map(n => Number.isFinite(+n.ss) ? +n.ss : null))];
                 if (ssValues.length === 1 && ssValues[0] !== null) document.getElementById('note-ss-value').value = ssValues[0];
             } else { info.textContent = `選択中のオブジェクト: 0コ`; zone.style.display = 'none'; }
@@ -3666,6 +3679,34 @@
             updateGimmickList();
             updateSelection();
             draw(); drawGame();
+        }
+
+        function canBeDummy(note) {
+            return note.type !== 'guide' && note.type !== 'laneOpacity';
+        }
+
+        function setSelectedDummy(enabled) {
+            const targets = selectedNotes.filter(note => canBeDummy(note) && Boolean(note.dummy) !== enabled);
+            if (targets.length === 0) return;
+            recordUndo();
+            for (const note of targets) {
+                if (enabled) note.dummy = true;
+                else delete note.dummy;
+            }
+            updateSelection();
+            updateNoteCount();
+            draw();
+            drawGame();
+        }
+
+        function drawDummyOutline(note, x, y, endY = y) {
+            if (!note.dummy || !canBeDummy(note)) return;
+            ctx.save();
+            ctx.strokeStyle = '#ff454b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + 4, Math.min(y, endY) - 6,
+                LANE_WIDTH * largeNoteSpan(note) - 8, Math.abs(endY - y) + 12);
+            ctx.restore();
         }
 
         function applySsToSelected() {
@@ -4580,6 +4621,10 @@
                     ctx.fillText(`SS ${Number(n.ss).toFixed(2)}`, x + LANE_WIDTH / 2, top - 3);
                     ctx.restore();
                 }
+                if (n.dummy) {
+                    const startY = beatToY(n.beat);
+                    drawDummyOutline(n, x, startY, n.type === 'long' ? beatToY(n.endBeat) : startY);
+                }
                 if (isSelected) {
                     const y = beatToY(n.beat); ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 2;
                     if(n.type==='long'||n.type==='guide'||n.type==='laneOpacity'){ const ye=beatToY(n.endBeat); const sx=n.type==='laneOpacity'?START_X:x+2; const sw=n.type==='laneOpacity'?TOTAL_LANES*LANE_WIDTH:LANE_WIDTH*largeNoteSpan(n)-4; ctx.strokeRect(sx, ye-8, sw, (y-ye)+16); }
@@ -4750,6 +4795,7 @@
                         const color = parseGuideColorCode(parts[2] ?? '') || undefined;
                         const ssPart = parts.slice(2).map(p => p.trim()).find(p => /^SS=/i.test(p));
                         const ssValue = ssPart ? Number(ssPart.slice(3)) : NaN;
+                        const dummy = parts.slice(2).some(part => /^DUMMY=1$/i.test(part.trim()));
                         const ss = Number.isFinite(ssValue) && Math.abs(ssValue) >= 0.01 && Math.abs(ssValue) <= 1000 ? ssValue : undefined;
                         if (beatStr.includes('-')) {
                             const bParts = beatStr.split('-'); let sBStr = bParts[0]; let eBStr = bParts[1];
@@ -4763,6 +4809,7 @@
                             if (holdEnd) note.holdEnd = true;
                             if (color) note.color = color;
                             if (ss !== undefined) note.ss = ss;
+                            if (dummy && canBeDummy(note)) note.dummy = true;
                             if (type === 'guide') {
                                 const extras = parts.slice(3).map(p => p.trim()).filter(Boolean);
                                 extras.forEach(extra => {
@@ -4786,6 +4833,7 @@
                                 note.size = Number.isSafeInteger(size) && size >= 2 ? size : (type==='damage'?1:2);
                             }
                             if (ss !== undefined) note.ss = ss;
+                            if (dummy && canBeDummy(note)) note.dummy = true;
                             layerData(activeImportDiff,activeImportLayer).notes.push(note);
                         }
                     }
@@ -4950,6 +4998,7 @@
                         }
                     }
                     if(Number.isFinite(+n.ss) && Math.abs(+n.ss) >= 0.01 && Math.abs(+n.ss) <= 1000) lineStr += `,SS=${Number(n.ss).toFixed(4)}`;
+                    if (n.dummy && canBeDummy(n)) lineStr += ',DUMMY=1';
                     output.push(lineStr);
                 });
                 output.push(``); 
@@ -5135,7 +5184,7 @@
             testPlay.anchorSeconds??=testLayerBeatTime(testPlay.anchorBeat,testPlay.layers.get(currentLayer));
             testPlay.timing=new Map();
             testPlay.playNotes=[];
-            for(const layer of testPlay.layers.values())for(const note of layer.notes){testPlay.playNotes.push(note);testPlay.timing.set(note,{start:testLayerBeatTime(note.beat,layer),end:testLayerBeatTime(note.endBeat??note.beat,layer)});}
+            for(const layer of testPlay.layers.values())for(const note of layer.notes){if(!note.dummy)testPlay.playNotes.push(note);testPlay.timing.set(note,{start:testLayerBeatTime(note.beat,layer),end:testLayerBeatTime(note.endBeat??note.beat,layer)});}
             testPlay.playNotes.sort((a,b)=>testPlay.timing.get(a).start-testPlay.timing.get(b).start);
             const make=(source,layer)=>{
                 const result=source.map(note=>{
@@ -5152,7 +5201,8 @@
             // Public aggregate indexes are also used by diagnostics; rendering queries each layer separately.
             testPlay.guideIndex=[...testPlay.layers.values()].flatMap(l=>l.guideIndex);
             testPlay.noteIndex=[...testPlay.layers.values()].flatMap(l=>l.noteIndex);
-            const lastSeconds=testPlay.playNotes.reduce((max,n)=>Math.max(max,testPlay.timing.get(n).end),testPlay.anchorSeconds);
+            let lastSeconds = testPlay.anchorSeconds;
+            for (const timing of testPlay.timing.values()) lastSeconds = Math.max(lastSeconds, timing.end);
             testPlay.endSeconds=Math.max((audioBuffer?.duration||0)+chartOffsetSeconds(),lastSeconds+0.13);
             const lastBeat=testLayerTimeToBeat(lastSeconds,testPlay.layers.get(1))+80;
             // Bar lines and all global effects belong to layer 1, regardless of the editing layer.

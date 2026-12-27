@@ -28,7 +28,7 @@ function parseBaseChart(text){
     if(!d)continue;
     const m=line.match(/^([0-9.]+)([HDMW]?)(?:-([0-9.]+)([GH]?))?\s*,\s*(-?[0-9]+)(?:\s*,\s*(.*))?$/);if(!m)continue;
     const n={beat:Number(m[1]),end:Number(m[3]??m[1]),lane:Number(m[5]),kind:m[3]?(m[4]==='G'?'G':'L'):(m[2]||'N'),ss:1,span:1,holdStart:!!m[3]&&m[2]==='H',holdEnd:m[4]==='H',opacity:1,color:null,guideMode:'solid',layer};
-    for(const extra of (m[6]||'').split(',').map(s=>s.trim())){if(extra.startsWith('SS=')){const v=Number(extra.slice(3));n.ss=v===0?.01:Math.sign(v)*clamp(Math.abs(v),.01,1000);}else if(extra.startsWith('SIZE='))n.span=Number(extra.slice(5));else if(/^#[a-f0-9]{6}$/i.test(extra))n.color=extra;else if(n.kind==='G'&&/^GUIDE_END=#[a-f0-9]{6}$/i.test(extra))n.guideEndColor=extra.slice(10);else if(n.kind==='G'&&/^GUIDE_AXIS=X$/i.test(extra))n.guideAcross=true;else if(n.kind==='G'&&['solid','fade','rise'].includes(extra))n.guideMode=extra;else if(n.kind==='G'&&extra!==''&&Number.isFinite(Number(extra)))n.opacity=clamp(Number(extra),0,1);}
+    for(const extra of (m[6]||'').split(',').map(s=>s.trim())){if(extra.startsWith('SS=')){const v=Number(extra.slice(3));n.ss=v===0?.01:Math.sign(v)*clamp(Math.abs(v),.01,1000);}else if(n.kind!=='G'&&/^DUMMY=1$/i.test(extra))n.dummy=true;else if(extra.startsWith('SIZE='))n.span=Number(extra.slice(5));else if(/^#[a-f0-9]{6}$/i.test(extra))n.color=extra;else if(n.kind==='G'&&/^GUIDE_END=#[a-f0-9]{6}$/i.test(extra))n.guideEndColor=extra.slice(10);else if(n.kind==='G'&&/^GUIDE_AXIS=X$/i.test(extra))n.guideAcross=true;else if(n.kind==='G'&&['solid','fade','rise'].includes(extra))n.guideMode=extra;else if(n.kind==='G'&&extra!==''&&Number.isFinite(Number(extra)))n.opacity=clamp(Number(extra),0,1);}
     if(layer!==1)d.unsupported.push('追加レイヤー');
     if([n.beat,n.end,n.lane,n.ss,n.span].every(Number.isFinite)&&n.end>=n.beat&&n.span>=1&&n.lane<=d.lanes&&n.lane+n.span>1)d.notes.push(n);
   }
@@ -49,7 +49,7 @@ export class Timing{
 export function filterAt(changes,beat){let active=null,from=0;const strength=(v,f,b)=>!v?0:!v.ramp?(b<v.beat+v.duration?v.strength:0):f+(v.strength-f)*(v.duration<=0?1:clamp((b-v.beat)/v.duration,0,1));for(const e of changes){if(e.beat>beat)break;const prev=strength(active,from,e.beat);from=active&&active.kind===e.kind&&active.backgroundOnly===e.backgroundOnly?prev:0;active=e;}const v=strength(active,from,beat);return v?{...active,strength:v}:null;}
 export const grade=ms=>{ms=Math.abs(ms);return ms<=40?0:ms<=60?1:ms<=100?2:ms<=120?3:-1;};
 export class Session{
-  constructor(d,auto=false){this.notes=d.notes.map(n=>({...n,done:false,started:false}));this.auto=auto;this.counts=[0,0,0,0,0];this.combo=0;this.maxCombo=0;this.gauge=0;this.units=Math.max(1,this.notes.reduce((a,n)=>a+(n.kind==='G'?0:n.kind==='L'?2:1),0));this.longs=new Map();this.last='';this.offsets=[];}
+  constructor(d,auto=false){this.notes=d.notes.map(n=>({...n,done:false,started:false}));this.auto=auto;this.counts=[0,0,0,0,0];this.combo=0;this.maxCombo=0;this.gauge=0;this.units=Math.max(1,this.notes.reduce((a,n)=>a+(n.dummy||n.kind==='G'?0:n.kind==='L'?2:1),0));this.longs=new Map();this.last='';this.offsets=[];}
   get score(){return Math.round(this.counts.reduce((a,v,i)=>a+v*[1,.75,.5,.25,0][i],0)/this.units*1000000);}
   judge(g,delta=0){this.counts[g]++;if(g<4)this.offsets.push(delta);this.last=['PERFECT','GREAT','GOOD','BAD','MISS'][g];if(g<=2){this.combo++;this.maxCombo=Math.max(this.maxCombo,this.combo);}else this.combo=0;this.gauge=clamp(this.gauge+400/3/this.units*[1,.5,.25,-2,-2][g],0,100);if(this.judgeNote&&g<4&&!['D','G'].includes(this.judgeNote.kind)){this.visualJudgements??=[];if(this.visualJudgements.length>=64)this.visualJudgements.shift();this.visualJudgements.push({note:this.judgeNote,seconds:this.judgeSeconds});}this.onJudge?.(g,delta);}
   press(lane,t){
@@ -57,7 +57,7 @@ export class Session{
     let closest=null,tap=null,hold=null,delta=Infinity;
     for(const n of this.notes){
       if(n.startSeconds>t+.12)break;
-      if(n.done||n.started||lane<n.lane||lane>=n.lane+n.span||['D','G'].includes(n.kind))continue;
+      if(n.dummy||n.done||n.started||lane<n.lane||lane>=n.lane+n.span||['D','G'].includes(n.kind))continue;
       const ms=(t-n.startSeconds)*1000,isHold=['H','W'].includes(n.kind)||(n.kind==='L'&&n.holdStart);
       if(isHold&&(ms<0||ms>60))continue;
       if(Math.abs(ms)<Math.abs(delta)){closest=n;delta=ms;}
@@ -71,7 +71,7 @@ export class Session{
     }else if(closest)apply(closest);
   }
   release(lane,t){if(this.auto)return;const n=this.longs.get(lane);if(!n)return;this.longs.delete(lane);n.done=true;const delta=(t-n.endSeconds)*1000,g=grade(delta);this.judgeNote=n;this.judgeSeconds=t;this.judge(g<0?4:g,delta);}
-  advance(t,held){this.judgeSeconds=t;for(const n of this.notes){if(n.done||n.kind==='G')continue;if(n.startSeconds>t+.2)break;this.judgeNote=n;const ms=(t-n.startSeconds)*1000;
+  advance(t,held){this.judgeSeconds=t;for(const n of this.notes){if(n.dummy||n.done||n.kind==='G')continue;if(n.startSeconds>t+.2)break;this.judgeNote=n;const ms=(t-n.startSeconds)*1000;
     if(this.auto){if(ms<0)continue;if(n.kind==='L'){if(!n.started){n.started=true;this.judge(0);}if(t>=n.endSeconds){n.done=true;this.judge(0);}}else if(n.kind!=='D'||ms>=80){n.done=true;this.judge(0);}}
     else if(['H','W'].includes(n.kind)){if(ms>=0&&[...held].some(l=>l>=n.lane&&l<n.lane+n.span)){n.done=true;this.judge(0);}else if(ms>60){n.done=true;this.judge(4);}}
     else if(n.kind==='D'){if(ms>=80){n.done=true;this.judge(held.has(n.lane)?4:0);}}
