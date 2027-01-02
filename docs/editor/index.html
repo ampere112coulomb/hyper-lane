@@ -723,6 +723,7 @@
             </span>
             <label for="playback-rate" style="margin: 0;">速度:</label>
             <select id="playback-rate" onchange="changePlaybackRate(this.value)" style="padding: 4px;">
+                <option value="0.25">0.25x</option>
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1.0" selected>1.0x</option>
@@ -1886,7 +1887,7 @@
             return 'rgb(' + [mix(16),mix(8),mix(0)].join(',') + ')';
         }
 
-        function fillGuideRect(drawCtx, x, yStart, yEnd, width, note) {
+        function fillGuideRect(drawCtx, x, yStart, yEnd, width, note, p0=0, p1=1) {
             const top = Math.min(yStart,yEnd), height = Math.abs(yEnd-yStart);
             if (!(height > 0 && width > 0)) return;
             const start = getGuideColor(note), end = note.guideEndColor || start;
@@ -1902,7 +1903,7 @@
                 const bands = mode === 'solid' ? 1 : Math.min(255,Math.ceil(height));
                 for (let i=0; i<bands; i++) {
                     const y0=Math.round(top+height*i/bands), y1=Math.round(top+height*(i+1)/bands);
-                    drawCtx.globalAlpha = originalAlpha * alpha(yStart < yEnd ? (i+.5)/bands : 1-(i+.5)/bands);
+                    drawCtx.globalAlpha = originalAlpha * alpha(p0+(p1-p0)*(yStart < yEnd ? (i+.5)/bands : 1-(i+.5)/bands));
                     drawCtx.fillRect(x,y0,width,y1-y0);
                 }
                 drawCtx.restore();
@@ -1911,8 +1912,8 @@
             if (!note.guideEndColor && mode === 'solid') drawCtx.fillStyle = colorWithAlpha(start,opacity);
             else {
                 const gradient = drawCtx.createLinearGradient(0,yStart,0,yEnd);
-                gradient.addColorStop(0,colorWithAlpha(start,alpha(0)));
-                gradient.addColorStop(1,colorWithAlpha(end,alpha(1)));
+                gradient.addColorStop(0,colorWithAlpha(guideColorBetween(note,p0),alpha(p0)));
+                gradient.addColorStop(1,colorWithAlpha(guideColorBetween(note,p1),alpha(p1)));
                 drawCtx.fillStyle = gradient;
             }
             drawCtx.fillRect(x,top,width,height);
@@ -2897,11 +2898,18 @@
                 const ss = Number.isFinite(+n.ss) ? Math.sign(+n.ss || 1) * Math.max(0.01, Math.min(1000, Math.abs(+n.ss))) : 1;
                 const yStart=gameY(n.beat,ss);
                 const yEnd=(n.type==='long'||n.type==='guide')?gameY(n.endBeat,ss):yStart;
-                if(Math.min(yStart,yEnd)>gH+20 || Math.max(yStart,yEnd)<-20)continue;
+                if(n.type !== 'guide' && (Math.min(yStart,yEnd)>gH+20 || Math.max(yStart,yEnd)<-20))continue;
 
                 const lx = (n.lane - 1) * gameLaneW;
                 if (n.type === 'guide') {
-                    fillGuideRect(gameCtx, lx, yStart, yEnd, gameLaneW * largeNoteSpan(n), n);
+                    const beats = [n.beat, ...new Set(layer.changeEvents.filter(e=>e.type==='BS'&&e.beat>n.beat&&e.beat<n.endBeat).map(e=>e.beat)), n.endBeat].sort((a,b)=>a-b);
+                    for (let i=1; i<beats.length; i++) {
+                        const a=gameY(beats[i-1],ss), b=gameY(beats[i],ss);
+                        if (a===b || Math.min(a,b)>=gH || Math.max(a,b)<=0) continue;
+                        const clippedA=Math.max(0,Math.min(gH,a)), clippedB=Math.max(0,Math.min(gH,b));
+                        const progress=y=>(beats[i-1]+(beats[i]-beats[i-1])*(y-a)/(b-a)-n.beat)/(n.endBeat-n.beat);
+                        fillGuideRect(gameCtx,lx,clippedA,clippedB,gameLaneW*largeNoteSpan(n),n,progress(clippedA),progress(clippedB));
+                    }
                 } else if (n.type === 'long') {
                     gameCtx.fillStyle = n.color ? n.color + "4c" : 'rgba(187, 128, 255, 0.4)';
                     gameCtx.fillRect(lx + 4, yEnd, gameLaneW * largeNoteSpan(n) - 8, yStart - yEnd);
@@ -5262,7 +5270,22 @@
             const make=(source,layer)=>{
                 const result=source.map(note=>{
                     const a=testLayerScrollAt(note.beat,layer),b=testLayerScrollAt(note.endBeat??note.beat,layer);
-                    return {note,scrollStart:a,scrollEnd:b,start:Math.min(a,b),end:Math.max(a,b),prefixEnd:0};
+                    const entry = {note,scrollStart:a,scrollEnd:b,start:Math.min(a,b),end:Math.max(a,b),prefixEnd:0};
+                    if (note.type === 'guide' && note.endBeat > note.beat) {
+                        const knots = [...new Set(layer.bsEvents.map(event => event.beat)
+                            .filter(beat => beat > note.beat && beat < note.endBeat))];
+                        if (knots.length) {
+                            entry.guidePoints = [[a,0]];
+                            for (const beat of knots) {
+                                const scroll = testLayerScrollAt(beat,layer);
+                                entry.guidePoints.push([scroll,(beat-note.beat)/(note.endBeat-note.beat)]);
+                                entry.start = Math.min(entry.start,scroll);
+                                entry.end = Math.max(entry.end,scroll);
+                            }
+                            entry.guidePoints.push([b,1]);
+                        }
+                    }
+                    return entry;
                 }).sort((a,b)=>a.start-b.start);
                 let max=-Infinity;for(const item of result){max=Math.max(max,item.end);item.prefixEnd=max;}return result;
             };
@@ -5482,14 +5505,15 @@
             };
             window.testPlayDrawConstellations?.({g,project,beat,scroll,speed:testPlay.speed,visibility:visibilityAtBeat('STAGE_VIS',beat)});
             window.drawMobileSideLights?.(poly,scroll,testPlay.speed,nsMultiplier);
-            function drawGuide(left,right,nearZ,farZ,startZ,endZ,note) {
+            function drawGuide(left,right,nearZ,farZ,startZ,endZ,note,startProgress=0,endProgress=1) {
                 const points=[{x:left,y:.014,z:nearZ},{x:right,y:.014,z:nearZ},
                     {x:right,y:.014,z:farZ},{x:left,y:.014,z:farZ}];
                 const color=getGuideColor(note), opacity=getGuideOpacityValue(note);
                 const mode=getGuideOpacityMode(note);
                 if(mode==='solid'&&!note.guideEndColor){lanePoly(points,colorWithAlpha(color,opacity));return;}
+                const progressAt=z=>startProgress+(endProgress-startProgress)*Math.max(0,Math.min(1,(z-startZ)/(endZ-startZ)));
                 const alpha=z=>{
-                    const t=Math.max(0,Math.min(1,(z-startZ)/(endZ-startZ)));
+                    const t=progressAt(z);
                     return opacity*(mode==='fade'?1-t:mode==='rise'?t:1);
                 };
                 const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
@@ -5497,7 +5521,7 @@
                 const paintBand=band=>drawFoldedQuad(band,fold,(vertices,t0=0,t1=1)=>{
                     let a=across?mid(vertices[0],vertices[3]):mid(vertices[0],vertices[1]);
                     let b=across?mid(vertices[1],vertices[2]):mid(vertices[2],vertices[3]);
-                    const colorAt=(point,t)=>guideColorBetween(note,across?t:Math.max(0,Math.min(1,(point.z-startZ)/(endZ-startZ))));
+                    const colorAt=(point,t)=>guideColorBetween(note,across?t:progressAt(point.z));
                     const aBehind=depthOf(a)<=nearDepth,bBehind=depthOf(b)<=nearDepth;
                     if(aBehind&&bBehind)return;
                     if(aBehind)a=intersect(a,b);
@@ -5596,6 +5620,16 @@
             }
             segments.sort((a,b)=>(b.record.scrollStart-b.record.currentScroll)*b.record.nsMultiplier-(a.record.scrollStart-a.record.currentScroll)*a.record.nsMultiplier);
             for(const segment of segments){const {record,lane,span,offset}=segment,n=record.note;const state=testStateFor(n);if(state.done&&!state.missed)continue;const ss=Number.isFinite(+n.ss)?Math.sign(+n.ss||1)*Math.max(.01,Math.min(1000,Math.abs(+n.ss))):1;let z=(record.scrollStart-record.currentScroll)*unit*record.nsMultiplier*ss+offset,end=(record.scrollEnd-record.currentScroll)*unit*record.nsMultiplier*ss+offset,l=half-(lane+span-1)*lw,r=half-(lane-1)*lw;
+                if (n.type === 'guide' && record.guidePoints) {
+                    const depth = scroll => (scroll-record.currentScroll)*unit*record.nsMultiplier*ss+offset;
+                    for (let i=1; i<record.guidePoints.length; i++) {
+                        const [start,p0] = record.guidePoints[i-1], [finish,p1] = record.guidePoints[i];
+                        const a = depth(start), b = depth(finish);
+                        const clippedNear = Math.max(near,Math.min(a,b)), clippedFar = Math.min(noteFar,Math.max(a,b));
+                        if (clippedFar > clippedNear) drawGuide(l+.018,r-.018,clippedNear,clippedFar,a,b,n,p0,p1);
+                    }
+                    continue;
+                }
                 if(n.type==='long'||n.type==='guide'){let nz=Math.max(near,Math.min(z,end)),fz=Math.min(noteFar,Math.max(z,end));if(n.type==='long'&&state.started){if(ss<0)fz=Math.min(fz,offset);else nz=Math.max(nz,offset);}if(fz>nz){if(n.type==='guide'){drawGuide(l+.018,r-.018,nz,fz,z,end,n);}else if(n.color)lanePoly([{x:l+.009,y:.034,z:nz},{x:r-.009,y:.034,z:nz},{x:r-.009,y:.034,z:fz},{x:l+.009,y:.034,z:fz}],n.color);else drawLongSkin(l+.009,r-.009,nz,fz);}if(n.type==='guide')continue;if(end>=near&&end<=noteFar&&(n.color&&!n.holdEnd||!skinTexture(n.holdEnd?'holdEnd':'longEnd',l+.015,r-.015,end-.14,end+.14,.072)))lanePoly([{x:l+.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end-.14},{x:r-.015,y:.072,z:end+.14},{x:l+.015,y:.072,z:end+.14}],n.holdEnd?'#ffd700':(n.color||'#ba85ff'));if(state.started||n.hiddenHoldStart)continue;}
                 if(z<near||z>noteFar)continue;const thick=.22+.009*Math.max(0,z),color=n.color||(n.type==='large'?'#6fa88b':n.type==='largeHold'?'#ffd700':n.type==='damage'?'#ff4b5a':n.type==='long'?(n.holdStart?'#ffd700':'#ba85ff'):n.type==='hold'?'#ffd700':n.lane%2===0?'#1e90ff':'#fff');const skin=n.type==='large'?'large':n.type==='largeHold'||n.type==='hold'?'hold':n.type==='damage'?'damage':n.type==='long'?(n.holdStart?'hold':'longStart'):n.lane%2===0?'normalBlue':'normalWhite';if(!n.color&&skinTexture(skin,l+.015,r-.015,z-thick/2,z+thick/2))continue;if(!n.color&&n.type==='large'&&largeTexture(l+.006,r-.006,z-thick/2-.018,z+thick/2+.018))continue;lanePoly([{x:l+.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z-thick/2-.018},{x:r-.006,y:.041,z:z+thick/2+.018},{x:l+.006,y:.041,z:z+thick/2+.018}],'rgba(245,250,255,.86)');lanePoly([{x:l+.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z-thick/2},{x:r-.015,y:.052,z:z+thick/2},{x:l+.015,y:.052,z:z+thick/2}],color);}
             g.globalAlpha=trackVisibility;

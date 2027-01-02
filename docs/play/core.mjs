@@ -144,7 +144,13 @@ export function parseChart(text){
     let active=false;for(const raw of text.split('\n')){const line=raw.split('//')[0].trim();if(line.startsWith('DIFFICULTY:'))active=line.slice(11).trim()===d.name;if(active&&line.startsWith('FEVER:')){const m=line.slice(6).trim().match(/^([\d.]+)\s*-\s*([\d.]+)$/);if(m&&Number(m[2])>Number(m[1]))d.fever.push({start:Number(m[1]),end:Number(m[2])});}}
     for(const n of d.notes)layerTiming(n.layer);
     for(const layer of Object.values(d.layers)){layer.bpm.sort((a,b)=>a.beat-b.beat);layer.bs.sort((a,b)=>a.beat-b.beat);layer.timing=new Timing(layer,c.bpm);}
-    for(const n of d.notes){const timing=n.layer===1?d.timing:d.layers[n.layer].timing;n.startSeconds=timing.seconds(n.beat);n.endSeconds=timing.seconds(n.end);n.scrollStart=timing.scroll(n.beat);n.scrollEnd=timing.scroll(n.end);}
+    for(const n of d.notes){const timing=n.layer===1?d.timing:d.layers[n.layer].timing;n.startSeconds=timing.seconds(n.beat);n.endSeconds=timing.seconds(n.end);n.scrollStart=timing.scroll(n.beat);n.scrollEnd=timing.scroll(n.end);
+      if(n.kind==='G'&&n.end>n.beat){
+        const layer=n.layer===1?d:d.layers[n.layer];
+        const knots=[...new Set(layer.bs.map(b=>b.beat).filter(beat=>beat>n.beat&&beat<n.end))];
+        if(knots.length)n.guidePoints=[[n.scrollStart,0],...knots.map(beat=>[timing.scroll(beat),(beat-n.beat)/(n.end-n.beat)]),[n.scrollEnd,1]];
+      }
+    }
     d.laneTransparency.sort((a,b)=>a.beat-b.beat);d.notes.sort((a,b)=>a.startSeconds-b.startSeconds);d.unsupported=[...new Set(d.unsupported)];
     d.measurePositions=[];let b=0,length=c.measure,index=0,last=Math.max(0,...d.notes.filter(n=>n.layer===1).map(n=>n.end))+64;
     for(let count=0;count<100000&&b<=last;count++){while(index<d.sig.length&&d.sig[index].beat<=b+1e-9)length=d.sig[index++].value;d.measurePositions.push(d.timing.scroll(b));let next=b+length;if(index<d.sig.length&&d.sig[index].beat<next)next=d.sig[index].beat;if(next<=b)break;b=next;}

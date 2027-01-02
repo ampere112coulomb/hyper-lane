@@ -41,10 +41,21 @@ export class GPU{
     if(!chartWaiting)for(const note of session.notes){if(note.done||note.lane+note.span-1<1||note.lane>lanes)continue;const layer=note.layer===1?diff:diff.layers[note.layer],lb=layer.timing.beat(seconds),scroll=layer.timing.scroll(lb),ns=scalarAt(layer.ns,lb),first=Math.max(1,note.lane),last=Math.min(lanes,note.lane+note.span-1),split=depths.slice(first-1,last).some(v=>Math.abs(v-depths[first-1])>.0001);
       const segment=(lane,span,depth)=>{let z=(note.scrollStart-scroll)*speed*ns*note.ss+depth,end=(note.scrollEnd-scroll)*speed*ns*note.ss+depth;const atLine=!note.dummy&&note.kind==='L'&&(note.started||seconds>=note.startSeconds);if(atLine)z=depth;const l=1.15-(lane+span-1)*lw,r=1.15-(lane-1)*lw;
         const head=(name,at,strip=false)=>{const thick=.22+.009*Math.max(0,at);this.sprite(p,name,l+.006,r-.006,at-thick/2-.018,Math.min(cover,at+thick/2+.018),.052,note.color||'#ffffff',strip);};
-        if(['L','G'].includes(note.kind)){let near=Math.max(-12,Math.min(z,end)),far=Math.min(45,cover,Math.max(z,end));if(atLine){if(note.ss<0)far=Math.min(far,depth);else near=Math.max(near,depth);}if(far>near){if(note.kind==='G'){const start=rgba(note.color||'#10b981'),finish=rgba(note.guideEndColor||note.color||'#10b981');
-          const tint=(x,depth)=>{const t=end===z?0:clamp((depth-z)/(end-z),0,1),blend=note.guideAcross?x:t;
-            return [0,1,2].map(i=>start[i]+(finish[i]-start[i])*blend).concat(note.opacity*(note.guideMode==='fade'?1-t:note.guideMode==='rise'?t:1));};
-          this.quad(p,l+.018,r-.018,near,far,.014,note.color||'#10b981',1,null,tint);}else this.sprite(p,'long',l+.009,r-.009,near-.08,Math.min(cover,far+.08),.034,note.color||'#ffffff',true);}if(note.kind==='G')return;if(!note.hiddenHoldEnd&&end>=-12&&end<=Math.min(45,cover)&&(!note.started||(note.ss<0?end<=depth:end>=depth)))head(note.holdEnd?'holdEnd':'longEnd',end);if(note.started||note.hiddenHoldStart)return;}
+        if(note.kind==='G'){
+          const points=note.guidePoints??[[note.scrollStart,0],[note.scrollEnd,1]];
+          const start=rgba(note.color||'#10b981'),finish=rgba(note.guideEndColor||note.color||'#10b981');
+          const zAt=pos=>(pos-scroll)*speed*ns*note.ss+depth;
+          for(let i=1;i<points.length;i++){
+            const [p0,t0]=points[i-1],[p1,t1]=points[i];
+            const a=zAt(p0),b=zAt(p1),near=Math.max(-12,Math.min(a,b)),far=Math.min(45,cover,Math.max(a,b));
+            if(!(far>near))continue;
+            const tint=(x,z)=>{const t=t0+(t1-t0)*clamp((z-a)/(b-a),0,1),blend=note.guideAcross?x:t;
+              return [0,1,2].map(j=>start[j]+(finish[j]-start[j])*blend).concat(note.opacity*(note.guideMode==='fade'?1-t:note.guideMode==='rise'?t:1));};
+            this.quad(p,l+.018,r-.018,near,far,.014,note.color||'#10b981',1,null,tint);
+          }
+          return;
+        }
+        if(note.kind==='L'){let near=Math.max(-12,Math.min(z,end)),far=Math.min(45,cover,Math.max(z,end));if(atLine){if(note.ss<0)far=Math.min(far,depth);else near=Math.max(near,depth);}if(far>near)this.sprite(p,'long',l+.009,r-.009,near-.08,Math.min(cover,far+.08),.034,note.color||'#ffffff',true);if(!note.hiddenHoldEnd&&end>=-12&&end<=Math.min(45,cover)&&(!note.started||(note.ss<0?end<=depth:end>=depth)))head(note.holdEnd?'holdEnd':'longEnd',end);if(note.started||note.hiddenHoldStart)return;}
         if(z<-12||z>Math.min(45,cover))return;head(note.kind==='L'&&note.holdStart?'hold':(({D:'damage',L:'longStart',H:'hold',W:'hold',M:'large'}[note.kind]|| (note.lane%2?'normalWhite':'normalBlue'))),z,note.kind==='M');
       };if(split)for(let lane=first;lane<=last;lane++)segment(lane,1,depths[lane-1]);else segment(note.lane,note.span,depths[first-1]);
     }
