@@ -44,7 +44,7 @@ export class GPU{
         if(['L','G'].includes(note.kind)){let near=Math.max(-12,Math.min(z,end)),far=Math.min(45,cover,Math.max(z,end));if(atLine){if(note.ss<0)far=Math.min(far,depth);else near=Math.max(near,depth);}if(far>near){if(note.kind==='G'){const start=rgba(note.color||'#10b981'),finish=rgba(note.guideEndColor||note.color||'#10b981');
           const tint=(x,depth)=>{const t=end===z?0:clamp((depth-z)/(end-z),0,1),blend=note.guideAcross?x:t;
             return [0,1,2].map(i=>start[i]+(finish[i]-start[i])*blend).concat(note.opacity*(note.guideMode==='fade'?1-t:note.guideMode==='rise'?t:1));};
-          this.quad(p,l+.018,r-.018,near,far,.014,note.color||'#10b981',1,null,tint);}else this.sprite(p,'long',l+.009,r-.009,near-.08,Math.min(cover,far+.08),.034,note.color||'#ffffff',true);}if(note.kind==='G')return;if(end>=-12&&end<=Math.min(45,cover)&&(!note.started||(note.ss<0?end<=depth:end>=depth)))head(note.holdEnd?'holdEnd':'longEnd',end);if(note.started)return;}
+          this.quad(p,l+.018,r-.018,near,far,.014,note.color||'#10b981',1,null,tint);}else this.sprite(p,'long',l+.009,r-.009,near-.08,Math.min(cover,far+.08),.034,note.color||'#ffffff',true);}if(note.kind==='G')return;if(!note.hiddenHoldEnd&&end>=-12&&end<=Math.min(45,cover)&&(!note.started||(note.ss<0?end<=depth:end>=depth)))head(note.holdEnd?'holdEnd':'longEnd',end);if(note.started||note.hiddenHoldStart)return;}
         if(z<-12||z>Math.min(45,cover))return;head(note.kind==='L'&&note.holdStart?'hold':(({D:'damage',L:'longStart',H:'hold',W:'hold',M:'large'}[note.kind]|| (note.lane%2?'normalWhite':'normalBlue'))),z,note.kind==='M');
       };if(split)for(let lane=first;lane<=last;lane++)segment(lane,1,depths[lane-1]);else segment(note.lane,note.span,depths[first-1]);
     }

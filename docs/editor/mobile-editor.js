@@ -60,7 +60,7 @@ mobileDockButton(mobileNoteDock,'mobile-test-button','▶ テスト',()=>startTe
 mobileNoteDock.append(mobileModeButton);
 const mobilePalette=document.createElement('div');mobilePalette.className='note-type-btn';mobilePalette.id='mobile-note-palette';mobileNoteDock.append(mobilePalette);
 for(const [type,label,color] of [['normal','Normal','#e8edf3'],['hold','Hold','#d4a727'],['long','Long','#b387ed'],['guide','Guide','#6fa88b'],['large','Large Notes','#6fa88b'],['largeHold','Large Hold','#d4a727'],['damage','Damage','#f05260']]){
-  const b=document.getElementById('btn-'+type);b.textContent=label;b.style.setProperty('--note-color',color);b.onclick=()=>{setNoteType(type);mobileMenuClose();};mobilePalette.append(b);
+  const b=document.getElementById('btn-'+type);b.textContent=label;b.style.setProperty('--note-color',color);b.onclick=()=>{if(type==="long"||type==="largeLong")chooseLongNoteTool(type);else setNoteType(type);mobileMenuClose();};mobilePalette.append(b);
 }
 mobileNoteDock.append(document.getElementById('large-note-settings'));
 mobileDockButton(mobileLeftRail,'mobile-rail-undo','↶ 戻す',()=>undoLastAction());
